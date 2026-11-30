@@ -20,7 +20,7 @@ export type RoleResult<T> =
   | { ok: false; reason: string; attempts: Attempt[] };
 
 // Retrying the same tool will not help with these.
-const UNAVAILABLE = /not logged in|authentication (required|failed)|model unavailable|quota|rate.?limit|usage limit/i;
+const UNAVAILABLE = /not logged in|authentication (required|failed)|model unavailable|quota|rate.?limit|usage limit|insufficient balance/i;
 
 export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<RoleResult<T>> {
   const attempts: Attempt[] = [];

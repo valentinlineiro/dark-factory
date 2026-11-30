@@ -85,3 +85,11 @@ test('shouldKeepARefreshedOpencodeTokenAndNothingElseFromItsDatabase', () => {
   assert.equal(after.prepare("select count(*) n from sqlite_master where name = 'permission'").get()!.n, 0);
   after.close();
 });
+
+test('shouldDenyEverythingOutsideTheWorkingFolderWhenOpencodeOnlyReads', () => {
+  const argv = toolCommand('opencode', 'm', 'p', [], 'read');
+  assert.deepEqual(argv.slice(0, 3), ['env', 'OPENCODE_CONFIG=/etc/dark-factory/opencode-read.json', 'opencode']);
+  const rules = JSON.parse(readFileSync(new URL('../image/opencode-read.json', import.meta.url), 'utf8')).permission;
+  for (const tool of ['external_directory', 'bash', 'edit', 'webfetch']) assert.equal(rules[tool], 'deny', tool);
+  assert.equal(toolCommand('opencode', 'm', 'p', [], 'write')[0], 'opencode');
+});

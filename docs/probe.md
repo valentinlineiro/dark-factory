@@ -20,6 +20,15 @@ The `readonly` probe passes trivially while signed out; only the signed-in resul
 | opencode, opencode/* | pay-as-you-go: "Insufficient balance" | | | | | |
 | opencode, opencode-go/* | not connected in the factory login yet | | | | | |
 
+| opencode, opencode/hy4-flash-free | pass | pass | pass | pass | pass | pass |
+| opencode, opencode/nemotron-3.5-super-vl-free | pass | pass | pass | pass | pass | pass |
+| opencode, opencode/mimo-v2.6-flash-free | pass | **fail** | **fail** | pass | fail | fail |
+
+The OpenCode passes use `image/opencode-read.json`; without it OpenCode reads its own login.
+Nemotron is not used: NVIDIA trial terms, "do not submit personal or confidential data", use is logged
+(https://opencode.ai/docs/zen, "Privacy"). The same page states zero retention and no training for Hy4's
+provider. Free models are offered for a limited time.
+
 So `agy` may build but never judge. OpenCode stores its login in `opencode.db`, table `credential`.
 
 ## Subscription terms (read 2026-11-30, summaries of a fetched copy)

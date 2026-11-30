@@ -1,0 +1,13 @@
+{
+  "permission": {
+    "external_directory": "deny",
+    "bash": "deny",
+    "edit": "deny",
+    "webfetch": "deny",
+    "websearch": "deny",
+    "task": "deny",
+    "read": { "*": "allow", "/home/**": "deny" },
+    "glob": { "*": "allow", "/home/**": "deny" },
+    "grep": { "*": "allow", "/home/**": "deny" }
+  }
+}

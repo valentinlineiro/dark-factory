@@ -11,6 +11,8 @@ RUN npm install -g @playwright/test@1.65.1
 ENV NODE_PATH=/usr/local/lib/node_modules
 # Agent CLIs: copied from the host by scripts/build-image.sh, so versions match.
 COPY bin/claude bin/agy bin/opencode /usr/local/bin/
+# Permission rules for OpenCode when it only reads (the judge).
+COPY opencode-read.json /etc/dark-factory/
 RUN mkdir -p /home/agent && chmod 777 /home/agent
 ENV HOME=/home/agent
 ENV GIT_AUTHOR_NAME=dark-factory GIT_AUTHOR_EMAIL=factory@localhost

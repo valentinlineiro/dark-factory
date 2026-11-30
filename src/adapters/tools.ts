@@ -18,7 +18,9 @@ export function toolCommand(tool: ToolName, model: string, prompt: string, image
     case 'agy':
       return ['agy', '-p', prompt, '--model', model, ...(write ? ['--dangerously-skip-permissions'] : [])];
     case 'opencode':
-      return ['opencode', 'run', '--standalone', ...(write ? ['--auto'] : []), '-m', model,
+      // Without the rules file OpenCode reads its own login when asked to.
+      return [...(write ? [] : ['env', 'OPENCODE_CONFIG=/etc/dark-factory/opencode-read.json']),
+        'opencode', 'run', '--standalone', ...(write ? ['--auto'] : []), '-m', model,
         ...images.flatMap((i) => ['-f', i]), '--', prompt];
   }
 }
