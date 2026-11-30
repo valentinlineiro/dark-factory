@@ -35,7 +35,7 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
       try {
         result = await deps.run({
           name: `df-${req.runId}-${req.role}`,
-          argv: toolCommand(tool, model, req.prompt, req.images, req.role === 'judge' ? 'read' : 'write'),
+          argv: toolCommand(tool, model, req.prompt, req.images, req.role === 'judge' || req.role === 'attacker' ? 'read' : 'write'),
           mounts: [...req.mounts, { host: home.path, path: '/home/agent', readOnly: false }],
           workdir: req.workdir,
           timeoutMs: req.timeoutMs,

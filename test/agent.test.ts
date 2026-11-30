@@ -67,3 +67,11 @@ test('shouldSkipTheRetryWhenThereIsNoCreditOrFreeQuotaLeft', async () => {
     assert.deepEqual(r.attempts.map((a) => a.tool), ['claude', 'opencode'], message);
   }
 });
+
+test('shouldRunAttackerAndJudgeWithReadAccessOnly', async () => {
+  for (const role of ['attacker', 'judge'] as const) {
+    const f = fake();
+    await runRole({ ...f, picks: [claude] }, { ...request, role });
+    assert.ok(!f.calls[0].argv.includes('--dangerously-skip-permissions'), role);
+  }
+});

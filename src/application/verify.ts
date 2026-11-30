@@ -22,7 +22,7 @@ export type VerifyOutcome =
   | { noTool: string; attempts: Attempt[] };
 
 const factory = new URL('../../', import.meta.url).pathname;
-const viewports = ['ipad', 'phone'];
+export const viewports = ['ipad', 'phone'];
 const tail = (r: ContainerResult) => (r.stdout + '\n' + r.stderr).trim().slice(-4000);
 
 class Failed extends Error {}
@@ -71,14 +71,40 @@ export async function measureBaseline(deps: VerifyDeps, dir: string, id: string,
   return counts;
 }
 
-function playwrightPassed(results: string, title: string): boolean {
-  return viewports.every((viewport) => {
-    const specs: { title: string; tests: { status: string }[] }[] = [];
-    const walk = (suite: any) => { specs.push(...(suite.specs ?? [])); (suite.suites ?? []).forEach(walk); };
-    try { walk(JSON.parse(readOutput(results, `report-${viewport}.json`))); } catch { return false; }
-    const matching = specs.filter((s) => s.title === title);
-    return matching.length > 0 && matching.every((s) => s.tests.length > 0 && s.tests.every((t) => t.status === 'expected'));
-  });
+/** Statuses of the tests with this title on one screen size; none when there is no readable report. */
+export function statusesOf(results: string, viewport: string, title: string): string[][] {
+  const specs: { title: string; tests: { status: string }[] }[] = [];
+  const walk = (suite: any) => { specs.push(...(suite.specs ?? [])); (suite.suites ?? []).forEach(walk); };
+  try { walk(JSON.parse(readOutput(results, `report-${viewport}.json`))); } catch { return []; }
+  return specs.filter((s) => s.title === title).map((s) => s.tests.map((t) => t.status));
+}
+
+const playwrightPassed = (results: string, title: string) => viewports.every((viewport) => {
+  const matching = statusesOf(results, viewport, title);
+  return matching.length > 0 && matching.every((tests) => tests.length > 0 && tests.every((s) => s === 'expected'));
+});
+
+export type Runner = (tests: string, results: string) => Promise<ContainerResult>;
+
+/**
+ * Starts the built app and hands over a runner for Playwright tests. The app and the runner share
+ * only a network, and neither gets a login: built code cannot reach the report.
+ */
+export async function withApp<T>(deps: VerifyDeps, id: string, src: string, project: Project,
+  use: (run: Runner) => Promise<T>): Promise<{ value: T } | { appFailed: ContainerResult }> {
+  const app = `df-${id}-app`;
+  try {
+    const started = await container(deps, id, 'app', ['bash', '-c', project.serve],
+      [{ host: src, path: '/src', readOnly: false }], { detach: true });
+    if (started.code !== 0) return { appFailed: started };
+    return { value: await use((tests, results) => container(deps, id, 'e2e', ['bash', '/factory/run-tests.sh'], [
+      { host: join(factory, 'image'), path: '/factory', readOnly: true },
+      { host: tests, path: '/checks', readOnly: true },
+      { host: results, path: '/results', readOnly: false },
+    ], { network: `container:${app}`, workdir: '/tmp', env: { BASE_URL: project.url } })) };
+  } finally {
+    deps.remove(app);
+  }
 }
 
 /** Where a shot lands, as viewport/name: a name ending in a device is taken on that device only. */
@@ -129,22 +155,10 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   const dropped = baseline.findIndex((n, i) => (built.counts[i] ?? 0) < n);
   if (dropped !== -1) return failAll(`fewer tests ran than before: ${built.counts[dropped] ?? 0} < ${baseline[dropped]}\n${built.output}`);
 
-  // The app and the test runner share only a network: built code cannot reach the report.
   const results = fresh(join(out, 'results'));
-  const app = `df-${state.id}-app`;
-  let e2e: ContainerResult;
-  try {
-    const started = await container(deps, state.id, 'app', ['bash', '-c', project.serve],
-      [{ host: built.src, path: '/src', readOnly: false }], { detach: true });
-    if (started.code !== 0) return failAll(`the app did not start:\n${tail(started)}`);
-    e2e = await container(deps, state.id, 'e2e', ['bash', '/factory/run-tests.sh'], [
-      { host: join(factory, 'image'), path: '/factory', readOnly: true },
-      { host: join(dir, 'frozen/tests'), path: '/checks', readOnly: true },
-      { host: results, path: '/results', readOnly: false },
-    ], { network: `container:${app}`, workdir: '/tmp', env: { BASE_URL: project.url } });
-  } finally {
-    deps.remove(app);
-  }
+  const ran = await withApp(deps, state.id, built.src, project, (run) => run(join(dir, 'frozen/tests'), results));
+  if ('appFailed' in ran) return failAll(`the app did not start:\n${tail(ran.appFailed)}`);
+  const e2e = ran.value;
   if (e2e.code !== 0 || e2e.timedOut) return failAll(`the acceptance tests could not run:\n${tail(e2e)}`);
 
   const verdicts = new Map<number, CriterionResult>();
