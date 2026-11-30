@@ -1,0 +1,322 @@
+// The factory's commands. Each step saves state, so a killed factory resumes where it was.
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { basename, join, resolve } from 'node:path';
+import { bareClone, cloneAt, fetchBundle, head } from '../adapters/git.ts';
+import { hashTree, loadState, log, readOutput, runDir, saveState } from '../adapters/store.ts';
+import type { RunContainer } from '../adapters/docker.ts';
+import { InvalidOutput, parseBuilder, parseCriteria, parseDefiner } from '../domain/criteria.ts';
+import { charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
+import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
+import { attack } from './attack.ts';
+import { rehearse } from './rehearse.ts';
+import { rollback, ship } from './ship.ts';
+import { appendRecord, type Line } from '../adapters/record.ts';
+import type { Remote } from '../adapters/github.ts';
+import { measureBaseline, verify, type Project, type VerifyDeps } from './verify.ts';
+
+export interface Settings { limits: Limits & { stepMinutes: number; shipAgentRuns?: number }; roles: Record<Role, Pick[]> }
+export interface Deps {
+  root: string; settings: Settings; run: RunContainer; remove: (name: string) => void;
+  home: AgentDeps['home']; say: (message: string) => void;
+  remote: (dir: string, state: RunState) => Remote;
+  checkShip: (repo: string, branch: string, base: string) => string;
+}
+
+const SHIP_WAIT = { pollMs: 20_000, timeoutMs: 30 * 60_000 };
+const SEND_BACKS = 2; // faulty tests go back to the definer this often, then to the user
+
+const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+const fresh = (path: string) => { rmSync(path, { recursive: true, force: true }); mkdirSync(path, { recursive: true }); return path; };
+const stepMs = (deps: Deps) => deps.settings.limits.stepMinutes * 60_000;
+const verifyDeps = (deps: Deps): VerifyDeps =>
+  ({ run: deps.run, remove: deps.remove, home: deps.home, judgePicks: deps.settings.roles.judge, stepTimeoutMs: stepMs(deps) });
+const project = (dir: string): Project => JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
+const criteria = (dir: string, from: string) => parseCriteria(JSON.parse(readOutput(join(dir, from), 'criteria.json')));
+
+/** Applies an event, saves, logs, and writes escalation.md when the run stops to ask. */
+function apply(dir: string, state: RunState, event: Event): RunState {
+  const next = step(state, event);
+  saveState(dir, next);
+  log(dir, { kind: 'event', event, phase: next.phase });
+  if (next.escalation) {
+    const { stuck, kind, progress, question } = next.escalation;
+    writeFileSync(join(dir, 'escalation.md'),
+      `# The factory needs you\n\nGoal: ${next.goal}\n\nStage: ${stuck} (${kind})\n\nProgress: ${progress}\n\n## Question\n\n${question}\n`);
+    if (kind === 'protected' || kind === 'confidence') appendFileSync(join(dir, 'escalation.md'),
+      `\nShip it anyway: factory ship ${next.id}\nSend it back: factory answer ${next.id} "…"\n`);
+    if (kind === 'ship') appendFileSync(join(dir, 'escalation.md'),
+      `\nTry again or keep watching: factory ship ${next.id}\n${next.pushed ? `Undo: factory rollback ${next.id}\n` : ''}`);
+  } else if (next.phase === 'reverted')
+    // Left on disk: an unattended run must not say "check production" only on a closed terminal.
+    writeFileSync(join(dir, 'escalation.md'), `# Rolled back\n\nGoal: ${next.goal}\n\n${next.note}\n`);
+  else rmSync(join(dir, 'escalation.md'), { force: true });
+  return next;
+}
+
+function charged(dir: string, state: RunState, role: Role, attempts: Attempt[], ms: number): RunState {
+  for (const attempt of attempts) log(dir, { kind: 'agent', role, ...attempt });
+  const next = charge(state, attempts.length, ms);
+  saveState(dir, next);
+  return next;
+}
+
+/** Why a role produced nothing: the run budget, or no tool able to. */
+const gaveUp = (state: RunState, role: Role, reason: string): Event =>
+  limitReached(state) ? { type: 'limit', role, reason: limitReached(state)! } : { type: 'noTool', role, reason };
+
+async function agent<T>(deps: Deps, dir: string, state: RunState, role: 'definer' | 'builder',
+  prompt: string, mounts: { host: string; path: string; readOnly: boolean }[], parse: (v: unknown) => T) {
+  const started = Date.now();
+  const result = await runRole({ run: deps.run, home: deps.home, picks: deps.settings.roles[role] }, {
+    runId: state.id, role, prompt, workdir: '/src', mounts, images: [], timeoutMs: stepMs(deps),
+    maxAttempts: state.maxAgentRuns - state.agentRuns, parse,
+  });
+  return { result, state: charged(dir, state, role, result.attempts, Date.now() - started) };
+}
+
+const prompt = (deps: Deps, role: string, state: RunState) => [
+  readFileSync(join(deps.root, 'prompts', `${role}.md`), 'utf8'),
+  `Goal: ${state.goal}`,
+  ...(state.note ? [`Since the last attempt:\n${state.note}`] : []),
+].join('\n\n');
+
+async function define(deps: Deps, dir: string, state: RunState): Promise<RunState> {
+  const limit = limitReached(state);
+  if (limit) return apply(dir, state, { type: 'limit', role: 'definer', reason: limit });
+  const repo = join(fresh(join(dir, 'out/definer')), 'repo');
+  cloneAt(join(dir, 'host.git'), state.baseCommit, repo);
+  const out = join(dir, 'out/definer/done');
+  if (existsSync(join(dir, 'done'))) cpSync(join(dir, 'done'), out, { recursive: true });
+  else mkdirSync(out);
+
+  const { result, state: after } = await agent(deps, dir, state, 'definer', prompt(deps, 'definer', state), [
+    { host: repo, path: '/src', readOnly: true }, { host: out, path: '/done', readOnly: false },
+  ], (v) => {
+    const answer = parseDefiner(v);
+    if (answer.status === 'defined') {
+      try {
+        const files = Object.keys(hashTree(out));
+        for (const needed of ['done.md', 'sketch.md', 'criteria.json'])
+          if (!files.includes(needed)) throw new InvalidOutput(`missing ${needed}`);
+        const list = criteria(dir, 'out/definer/done');
+        const sources = files.filter((f) => f.startsWith('tests/')).map((f) => readOutput(out, f)).join('\n');
+        for (const c of list.filter((c) => c.kind === 'test')) {
+          if (![`'`, `"`, '`'].some((q) => sources.includes(q + c.testTitle + q)))
+            throw new InvalidOutput(`no test titled "${c.testTitle}" in tests/`);
+        }
+      } catch (e) { throw new InvalidOutput((e as Error).message); }
+    }
+    return answer;
+  });
+  if (!result.ok) return apply(dir, after, gaveUp(after, 'definer', result.reason));
+  if (result.value.status === 'asked')
+    return apply(dir, after, { type: 'asked', role: 'definer', question: result.value.question });
+  rmSync(join(dir, 'done'), { recursive: true, force: true });
+  cpSync(out, join(dir, 'done'), { recursive: true });
+  writeFileSync(join(dir, 'done.sha'), sha(join(dir, 'done/done.md')));
+  return rehearsed(deps, dir, after);
+}
+
+async function rehearsed(deps: Deps, dir: string, state: RunState): Promise<RunState> {
+  const started = Date.now();
+  const { summary, defects, attempts } = await rehearse(verifyDeps(deps), dir, state, project(dir), criteria(dir, 'done'));
+  const after = charged(dir, state, 'judge', attempts, Date.now() - started);
+  const faults = defects.map((d) => `- ${d}`).join('\n');
+  writeFileSync(join(dir, 'rehearsal.md'), `${summary}\n${faults ? `\nFaults found in the tests:\n${faults}\n` : ''}`);
+  const sentBack = readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"sentBack":true')).length;
+  const again = defects.length > 0 && sentBack < SEND_BACKS && limitReached(after) === null;
+  log(dir, { kind: 'rehearsal', summary, defects, sentBack: again });
+  const defined = apply(dir, after, { type: 'defined' });
+  if (!again) return defined;
+  return apply(dir, defined, { type: 'redefine', note: [state.note,
+    `Your tests were run on today's code and have these faults. Fix them:\n${faults}`].filter(Boolean).join('\n\n') });
+}
+
+async function workspaceHead(deps: Deps, dir: string, id: string): Promise<string> {
+  const r = await deps.run({
+    name: `df-${id}-head`, argv: ['git', '-c', 'safe.directory=*', 'rev-parse', 'HEAD'],
+    mounts: [{ host: join(dir, 'work'), path: '/src', readOnly: true }], workdir: '/src', timeoutMs: 60_000,
+  });
+  return r.stdout.trim();
+}
+
+async function build(deps: Deps, dir: string, state: RunState): Promise<RunState> {
+  const limit = limitReached(state);
+  if (limit) return apply(dir, state, { type: 'limit', role: 'builder', reason: limit });
+  const given = fresh(join(dir, 'out/builder/done'));
+  for (const file of ['done.md', 'sketch.md']) cpSync(join(dir, 'frozen', file), join(given, file));
+
+  const { result, state: after } = await agent(deps, dir, state, 'builder', prompt(deps, 'builder', state), [
+    { host: join(dir, 'work'), path: '/src', readOnly: false }, { host: given, path: '/done', readOnly: true },
+  ], parseBuilder);
+  if (!result.ok) return apply(dir, after, gaveUp(after, 'builder', result.reason));
+  if (result.value.status === 'blocked')
+    return apply(dir, after, { type: 'asked', role: 'builder', question: result.value.reason });
+  const commit = await workspaceHead(deps, dir, state.id);
+  if (!commit || commit === (state.commit ?? state.baseCommit))
+    return apply(dir, after, { type: 'buildFailed', report: 'the builder made no new commit' });
+  return apply(dir, after, { type: 'built', commit, vendor: result.vendor });
+}
+
+async function check(deps: Deps, dir: string, state: RunState): Promise<RunState> {
+  const list = criteria(dir, 'frozen');
+  const limit = limitReached(state);
+  if (limit && list.some((c) => c.kind === 'judged'))
+    return apply(dir, state, { type: 'limit', role: 'judge', reason: limit });
+  const started = Date.now();
+  const outcome = await verify(verifyDeps(deps), dir, state, project(dir), list);
+  const after = charged(dir, state, 'judge', outcome.attempts, Date.now() - started);
+  if ('noTool' in outcome) return apply(dir, after, gaveUp(after, 'judge', outcome.noTool));
+  log(dir, { kind: 'checks', results: outcome.results });
+  writeFileSync(join(dir, 'report.txt'), outcome.report);
+  return apply(dir, after, { type: 'verified', results: outcome.results, report: outcome.report });
+}
+
+function preview(deps: Deps, dir: string, state: RunState): void {
+  const branch = `factory/${state.id}`;
+  fetchBundle(state.repo, join(dir, 'candidate.bundle'), branch);
+  const { serve, url } = project(dir);
+  const port = new URL(url).port;
+  const src = join(dir, 'out/verify/src'); // the commit as it was checked, already installed
+  deps.say(`Preview ready. The commit is on branch ${branch}; nothing was pushed.\n` +
+    `It is code no one has reviewed, so this runs it in a container. Then open ${url}\n\n` +
+    `  docker run --rm -it -p 127.0.0.1:${port}:${port} -v ${quote(`${src}:/src`)} -w /src dark-factory:latest bash -c ${quote(serve)}\n\n` +
+    (state.phase === 'preview' ? `Then: factory verdict ${state.id} yes|no` : ''));
+}
+
+async function attacking(deps: Deps, dir: string, state: RunState): Promise<RunState> {
+  const limit = limitReached(state);
+  if (limit) return apply(dir, state, { type: 'limit', role: 'attacker', reason: limit });
+  const started = Date.now();
+  const settings = project(dir);
+  const outcome = await attack({ ...verifyDeps(deps), attackerPicks: deps.settings.roles.attacker },
+    dir, state, settings, settings.ship!.protected ?? []);
+  const after = charged(dir, state, 'attacker', outcome.attempts, Date.now() - started);
+  if ('noTool' in outcome) return apply(dir, after, gaveUp(after, 'attacker', outcome.noTool));
+  return apply(dir, after, outcome.event);
+}
+
+const shipping = (deps: Deps, dir: string, state: RunState): Promise<RunState> =>
+  ship(deps.remote(dir, state), state, (s, e) => apply(dir, s, e), SHIP_WAIT);
+
+function record(deps: Deps, dir: string, state: RunState, event: Line['event'], verdictValue: Line['verdict'] = null): void {
+  appendRecord(deps.root, {
+    run: state.id, project: basename(state.repo), goal: state.goal, event, confidence: state.confidence,
+    threshold: state.threshold, decidedBy: state.decidedBy,
+    commit: state.sent ? state.pushed : null, verdict: verdictValue,
+  });
+}
+
+/** Works until there is a preview, a shipped change, a question, or done.md waiting for approval. */
+export async function drive(deps: Deps, dir: string): Promise<void> {
+  let state = loadState(dir);
+  const steps = { defining: define, building: build, verifying: check, attacking, shipping } as const;
+  let worked = false;
+  while (state.phase in steps) {
+    worked = true;
+    deps.say(`${state.phase}… (build ${state.builds}, ${state.agentRuns} agent runs)`);
+    state = await steps[state.phase as keyof typeof steps](deps, dir, state);
+  }
+  const kind = state.escalation?.kind;
+  const shipDecision = kind === 'protected' || kind === 'confidence';
+  const unconfirmed = kind === 'ship' && state.pushed !== null;
+  if (worked && (state.phase === 'shipped' || state.phase === 'reverted' || shipDecision || unconfirmed)) record(deps, dir, state, 'decision');
+  if (worked && state.phase === 'reverted') record(deps, dir, state, 'rollback');
+  if (state.phase === 'preview') preview(deps, dir, state);
+  else if (state.phase === 'shipped')
+    deps.say(`Shipped ${state.pushed}: deployed and the smoke test passed. Pull to update your checkout.\n` +
+      `Then: factory verdict ${state.id} yes|no\nUndo: factory rollback ${state.id}`);
+  else if (state.phase === 'reverted') deps.say(state.note!);
+  else if (state.phase === 'escalated') {
+    const hint = shipDecision || kind === 'ship' ? '' : `\nAnswer with: factory answer ${state.id} "…"`;
+    deps.say(`${readFileSync(join(dir, 'escalation.md'), 'utf8')}${hint}`);
+    // Something to try before deciding. The question above matters more than a branch name clash.
+    if (shipDecision) try { preview(deps, dir, state); } catch (error) {
+      deps.say(`No preview: ${(error as Error).message}`);
+    }
+  }
+  else {
+    const note = join(dir, 'rehearsal.md');
+    deps.say(`${existsSync(note) ? `${readFileSync(note, 'utf8')}\n` : ''}` +
+      `Read ${join(dir, 'done')}/done.md and sketch.md, edit done.md if needed, then: factory approve ${state.id}`);
+  }
+}
+
+export async function createRun(deps: Deps, repo: string, goal: string, name?: string): Promise<string> {
+  const source = resolve(repo);
+  const settings: Project = JSON.parse(readFileSync(join(deps.root, 'projects', `${name ?? basename(source)}.json`), 'utf8'));
+  const { commit, dirty } = head(source);
+  let threshold: number | null = null;
+  if (settings.ship) {
+    threshold = settings.ship.threshold ?? 80;
+    if (!(Number.isInteger(threshold) && threshold >= 0 && threshold <= 100))
+      throw new Error(`ship.threshold must be a whole number from 0 to 100, not ${threshold}`);
+    settings.ship.url = deps.checkShip(source, settings.ship.branch, commit);
+  }
+  if (dirty) deps.say(`Note: ${source} has uncommitted changes. The run builds from ${commit.slice(0, 8)} without them.`);
+  const id = `${new Date().toISOString().slice(0, 10)}-${randomBytes(3).toString('hex')}`;
+  const dir = runDir(resolve(deps.root), id);
+  mkdirSync(dir, { recursive: true });
+  bareClone(source, join(dir, 'host.git'));
+  cloneAt(source, commit, join(dir, 'work'));
+  writeFileSync(join(dir, 'project.json'), JSON.stringify(settings, null, 2));
+  deps.say(`Run ${id}: measuring the tests that pass today…`);
+  await measureBaseline(verifyDeps(deps), dir, id, commit, settings);
+  const limits = threshold === null ? deps.settings.limits
+    : { ...deps.settings.limits, agentRuns: deps.settings.limits.shipAgentRuns ?? 20 };
+  saveState(dir, newRun(id, goal, source, commit, limits, threshold));
+  log(dir, { kind: 'created', goal, repo: source, commit, dirty });
+  await drive(deps, dir);
+  return dir;
+}
+
+export async function approve(deps: Deps, dir: string): Promise<void> {
+  const state = loadState(dir);
+  if (state.phase !== 'awaiting-approval') throw new Error(`nothing to approve: the run is ${state.phase}`);
+  if (sha(join(dir, 'done/done.md')) !== readFileSync(join(dir, 'done.sha'), 'utf8')) {
+    apply(dir, state, { type: 'redefine', note: 'The user edited /done/done.md. Keep their text and make criteria and tests match it.' });
+    return drive(deps, dir);
+  }
+  criteria(dir, 'done');
+  rmSync(join(dir, 'frozen'), { recursive: true, force: true });
+  cpSync(join(dir, 'done'), join(dir, 'frozen'), { recursive: true });
+  writeFileSync(join(dir, 'frozen.json'), JSON.stringify(hashTree(join(dir, 'frozen'))));
+  apply(dir, state, { type: 'approved' });
+  deps.say(`Approved. Start with: factory run ${state.id}`);
+}
+
+export interface AnswerOptions { addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'>; redefine?: boolean }
+
+export async function answer(deps: Deps, dir: string, text: string, options: AnswerOptions): Promise<void> {
+  const state = loadState(dir);
+  if (state.phase !== 'escalated') throw new Error(`there is no question to answer: the run is ${state.phase}`);
+  const { redefine, ...rest } = options;
+  apply(dir, state, redefine ? { type: 'redefine', note: `The user says: ${text}` } : { type: 'answered', text, ...rest });
+  await drive(deps, dir);
+}
+
+/** The user ships what the factory would not, or resumes a ship that stopped. */
+export async function shipNow(deps: Deps, dir: string): Promise<void> {
+  apply(dir, loadState(dir), { type: 'forceShip' });
+  await drive(deps, dir);
+}
+
+export async function rollbackRun(deps: Deps, dir: string): Promise<void> {
+  const state = loadState(dir);
+  if (!state.pushed || !(state.phase === 'shipped' || state.escalation?.kind === 'ship'))
+    throw new Error(`there is nothing to roll back: the run is ${state.phase}`);
+  const next = await rollback(deps.remote(dir, state), state, (s, e) => apply(dir, s, e), SHIP_WAIT, 'you asked');
+  if (next.phase === 'reverted') record(deps, dir, next, 'rollback');
+  deps.say(next.phase === 'reverted' ? next.note! : readFileSync(join(dir, 'escalation.md'), 'utf8'));
+}
+
+export function verdict(deps: Deps, dir: string, value: 'yes' | 'no'): void {
+  const state = loadState(dir);
+  if (!['preview', 'shipped', 'reverted'].includes(state.phase))
+    throw new Error(`there is no preview or shipped change to judge: the run is ${state.phase}`);
+  log(dir, { kind: 'verdict', verdict: value });
+  if (state.threshold !== null) record(deps, dir, state, 'verdict', value);
+  deps.say(`Recorded: ${value}`);
+}

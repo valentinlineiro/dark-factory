@@ -1,0 +1,13 @@
+{
+  "install": "npm ci --no-audit --no-fund",
+  "checks": [
+    { "cmd": "npm test -- --watch=false", "countPattern": "\\bTests\\s+(\\d+) passed" },
+    { "cmd": "npm run test:worker", "countPattern": "(?:ℹ|#) pass (\\d+)" },
+    { "cmd": "npm run build" }
+  ],
+  "serve": "npm start -- --host 0.0.0.0 --port 4200",
+  "url": "http://localhost:4200",
+  "testFiles": [".spec.ts", ".test.ts"],
+  "configFiles": ["package.json", "package-lock.json", "angular.json", "tsconfig*.json", "vitest.config.*", "vitest-base.config.*", "karma.conf.*", "test-setup.ts"],
+  "ship": { "branch": "main", "workflow": "deploy.yml" }
+}

@@ -1,0 +1,201 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newRun, step, charge, limitReached, InvalidTransition, type RunState, type CriterionResult, type Status } from '../src/domain/run.ts';
+
+const limits = { builds: 3, agentRuns: 12, hours: 4 };
+const results = (...statuses: Status[]): CriterionResult[] =>
+  statuses.map((status, i) => ({ id: i + 1, status, evidence: 'seen' }));
+const building = (): RunState =>
+  step(step(newRun('r1', 'goal', '/repo', 'abc', limits), { type: 'defined' }), { type: 'approved' });
+const built = (s: RunState, commit = 'c1') => step(s, { type: 'built', commit, vendor: 'anthropic' });
+const verified = (s: RunState, ...st: Status[]) => step(s, { type: 'verified', results: results(...st), report: 'the report' });
+const failThreeTimes = () => {
+  let s = building();
+  for (const c of ['c1', 'c2', 'c3']) s = verified(built(s, c), 'fail');
+  return s;
+};
+
+test('shouldReachPreviewWhenEveryCriterionPasses', () => {
+  assert.equal(verified(built(building()), 'pass', 'pass').phase, 'preview');
+});
+
+test('shouldRebuildWithTheReportWhenACriterionFailsAndBuildsRemain', () => {
+  const s = verified(built(building()), 'fail', 'unsure');
+  assert.equal(s.phase, 'building');
+  assert.equal(s.note, 'the report');
+});
+
+test('shouldEscalateWhenTheThirdBuildFails', () => {
+  const s = failThreeTimes();
+  assert.equal(s.phase, 'escalated');
+  assert.equal(s.escalation?.kind, 'builds');
+});
+
+test('shouldEscalateWhenAnyCriterionIsUnsureAndNoneFail', () => {
+  const s = verified(built(building()), 'pass', 'unsure');
+  assert.equal(s.phase, 'escalated');
+  assert.equal(s.escalation?.kind, 'unsure');
+});
+
+test('shouldNeverReachPreviewWhenResultsAreEmpty', () => {
+  assert.notEqual(verified(built(building())).phase, 'preview');
+});
+
+test('shouldGrantOneMoreBuildWhenTheUserAnswersAfterFailedBuilds', () => {
+  const s = step(failThreeTimes(), { type: 'answered', text: 'try the other library' });
+  assert.equal(s.phase, 'building');
+  assert.equal(s.buildAllowance, 4);
+  assert.match(s.note!, /try the other library/);
+  assert.equal(verified(built(s, 'c4'), 'fail').phase, 'escalated');
+});
+
+test('shouldRaiseTheLimitOnlyByTheStatedAmountWhenAnsweringALimitStop', () => {
+  const stopped = step(charge(building(), 12, 0), { type: 'limit', role: 'builder', reason: 'agent runs spent' });
+  assert.equal(step(stopped, { type: 'answered', text: 'go' }).phase, 'escalated');
+  const resumed = step(stopped, { type: 'answered', text: 'go', addRuns: 2 });
+  assert.equal(resumed.phase, 'building');
+  assert.equal(resumed.maxAgentRuns, 14);
+});
+
+test('shouldMarkTheRulingAsTheUsersWhenAnUnsureCriterionIsRuled', () => {
+  const stuck = verified(built(building()), 'pass', 'unsure');
+  const ok = step(stuck, { type: 'answered', text: 'looks right', rulings: { 2: 'pass' } });
+  assert.equal(ok.phase, 'preview');
+  assert.equal(ok.results[1].ruledByUser, true);
+  assert.equal(ok.results[0].ruledByUser, undefined);
+  assert.equal(step(stuck, { type: 'answered', text: 'wrong', rulings: { 2: 'fail' } }).phase, 'building');
+});
+
+test('shouldRejectARulingWhenTheCriterionIsNotUnsure', () => {
+  const stuck = verified(built(building()), 'pass', 'unsure');
+  assert.throws(() => step(stuck, { type: 'answered', text: 'x', rulings: { 1: 'fail' } }), InvalidTransition);
+});
+
+test('shouldDropRulingsWhenANewCommitIsBuilt', () => {
+  const stuck = verified(built(building()), 'unsure', 'unsure');
+  const rebuilding = step(stuck, { type: 'answered', text: 'x', rulings: { 1: 'pass', 2: 'fail' } });
+  assert.deepEqual(built(rebuilding, 'c2').results, []);
+});
+
+test('shouldReturnToDefiningWhenDoneChanges', () => {
+  const s = step(building(), { type: 'redefine', note: 'criterion 2 is wrong' });
+  assert.equal(s.phase, 'defining');
+  assert.equal(s.note, 'criterion 2 is wrong');
+  assert.equal(step(s, { type: 'defined' }).phase, 'awaiting-approval');
+});
+
+test('shouldEscalateToTheStuckRoleWhenAnAgentAsks', () => {
+  const s = step(building(), { type: 'asked', role: 'builder', question: 'done.md is impossible' });
+  assert.equal(s.escalation?.stuck, 'builder');
+  assert.equal(step(s, { type: 'answered', text: 'use X' }).phase, 'building');
+});
+
+test('shouldResumeVerifyingWhenAnsweringThatTheJudgeHadNoTool', () => {
+  const s = step(built(building()), { type: 'noTool', role: 'judge', reason: 'quota' });
+  assert.equal(step(s, { type: 'answered', text: 'quota is back' }).phase, 'verifying');
+});
+
+test('shouldReportTheLimitWhenAgentRunsOrActiveTimeAreSpent', () => {
+  assert.equal(limitReached(building()), null);
+  assert.match(limitReached(charge(building(), 12, 0))!, /runs/);
+  assert.match(limitReached(charge(building(), 1, 14_400_000))!, /time/);
+});
+
+test('shouldRejectBuiltWhenAwaitingApproval', () => {
+  const s = step(newRun('r1', 'goal', '/repo', 'abc', limits), { type: 'defined' });
+  assert.throws(() => built(s), InvalidTransition);
+});
+
+test('shouldCountABuildAsFailedWhenTheBuilderProducedNothing', () => {
+  let s = building();
+  for (let i = 0; i < 3; i++) s = step(s, { type: 'buildFailed', report: 'no commit' });
+  assert.equal(s.builds, 3);
+  assert.equal(s.escalation?.kind, 'builds');
+});
+
+const shipping = (threshold: number | null = 80): RunState =>
+  step(step(newRun('r1', 'goal', '/repo', 'abc', limits, threshold), { type: 'defined' }), { type: 'approved' });
+const attacking = () => verified(built(shipping()), 'pass', 'pass');
+const attacked = (s: RunState, over: Partial<{ proven: string | null; protected: string[]; confidence: number | null; attacked: boolean; notes: string }> = {}) =>
+  step(s, { type: 'attacked', proven: null, protected: [], confidence: 90, attacked: true, notes: 'unchecked: audio', ...over });
+const asked = () => attacked(attacking(), { confidence: 50 });
+
+test('shouldAttackInsteadOfPreviewWhenTheProjectShips', () => {
+  assert.equal(attacking().phase, 'attacking');
+  assert.equal(verified(built(shipping(null)), 'pass').phase, 'preview');
+});
+
+test('shouldSendAProvenDefectBackToTheBuilder', () => {
+  const s = attacked(attacking(), { proven: 'defect report', confidence: null });
+  assert.equal(s.phase, 'building');
+  assert.equal(s.note, 'defect report');
+  let spent = shipping();
+  for (const c of ['c1', 'c2', 'c3']) spent = attacked(verified(built(spent, c), 'pass'), { proven: 'defect' });
+  assert.equal(spent.escalation?.kind, 'builds');
+});
+
+test('shouldShipWhenConfidenceReachesTheThreshold', () => {
+  const s = attacked(attacking(), { confidence: 80 });
+  assert.equal(s.phase, 'shipping');
+  assert.equal(s.decidedBy, 'factory');
+  assert.equal(s.confidence, 80);
+  assert.equal(attacked(attacking(), { confidence: 79 }).escalation?.kind, 'confidence');
+  assert.equal(attacked(attacking(), { confidence: null }).escalation?.kind, 'confidence');
+});
+
+test('shouldAskWhenProtectedFilesChangedWhateverTheConfidence', () => {
+  assert.equal(attacked(attacking(), { confidence: 100, protected: ['package.json'] }).escalation?.kind, 'protected');
+});
+
+test('shouldAskWhenNoAttackTestRan', () => {
+  assert.equal(attacked(attacking(), { confidence: 100, attacked: false }).escalation?.kind, 'confidence');
+});
+
+test('shouldPutTheReasonsInTheQuestion', () => {
+  const stuck = verified(built(shipping()), 'pass', 'unsure');
+  const ruled = step(stuck, { type: 'answered', text: 'ok', rulings: { 2: 'pass' } });
+  assert.equal(ruled.phase, 'attacking');
+  const q = attacked(ruled, { confidence: 55, protected: ['.github/ci.yml'] }).escalation!.question;
+  for (const part of ['55', '80', '.github/ci.yml', 'unchecked: audio']) assert.ok(q.includes(part), part);
+  let s = building();
+  for (const c of ['c1', 'c2', 'c3'])
+    s = step(built(s, c), { type: 'verified', results: [{ id: 1, status: 'fail', evidence: 'the score is hidden' }], report: 'r' });
+  assert.match(s.escalation!.question, /the score is hidden/);
+  assert.doesNotMatch(s.note!, /the score is hidden/);
+});
+
+test('shouldLetTheUserShipAnywayOnlyFromAShipDecision', () => {
+  for (const stuck of [asked(), attacked(attacking(), { protected: ['x'] }),
+    step(attacked(attacking()), { type: 'shipFailed', reason: 'main moved' })]) {
+    const s = step(stuck, { type: 'forceShip' });
+    assert.equal(s.phase, 'shipping');
+    assert.equal(s.decidedBy, 'user');
+  }
+  assert.throws(() => step(failThreeTimes(), { type: 'forceShip' }), InvalidTransition);
+});
+
+test('shouldRebuildWhenTheUserAnswersAShipDecision', () => {
+  let s = shipping();
+  for (const c of ['c1', 'c2']) s = verified(built(s, c), 'fail');
+  const stuck = attacked(verified(built(s, 'c3'), 'pass'), { confidence: 10 });
+  const again = step(stuck, { type: 'answered', text: 'cover page two' });
+  assert.equal(again.phase, 'building');
+  assert.equal(again.buildAllowance, 4);
+  const failed = step(attacked(attacking()), { type: 'shipFailed', reason: 'rejected' });
+  assert.throws(() => step(failed, { type: 'answered', text: 'x' }), InvalidTransition);
+});
+
+test('shouldResumeAttackingWhenNoAttackerWasAvailable', () => {
+  const s = step(attacking(), { type: 'noTool', role: 'attacker', reason: 'quota' });
+  assert.equal(step(s, { type: 'answered', text: 'back' }).phase, 'attacking');
+});
+
+test('shouldFinishAsShippedOrReverted', () => {
+  const pushed = step(attacked(attacking()), { type: 'pushing', commit: 'sq' });
+  assert.equal(pushed.pushed, 'sq');
+  const done = step(pushed, { type: 'shipped' });
+  assert.equal(done.phase, 'shipped');
+  assert.equal(step(pushed, { type: 'rolledBack', reason: 'smoke' }).phase, 'reverted');
+  assert.equal(step(done, { type: 'rolledBack', reason: 'asked' }).phase, 'reverted');
+  assert.equal(step(pushed, { type: 'shipFailed', reason: 'unknown' }).escalation?.stuck, 'ship');
+});

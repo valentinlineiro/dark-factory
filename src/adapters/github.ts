@@ -1,0 +1,60 @@
+// The only code that publishes. It runs on the host with the user's own git and gh logins,
+// from the host-owned repository: no agent and no container ever has either.
+import { execFileSync } from 'node:child_process';
+
+export type Deploy = 'pending' | 'success' | 'failure' | 'unknown';
+export interface Remote {
+  head(): string;
+  /** One commit with the candidate's files on top of base: the builder's history is not published. */
+  squash(base: string, candidate: string, message: string): string;
+  revert(base: string, pushed: string, message: string): string;
+  /** Whether head is a revert of pushed back to base. */
+  reverts(head: string, base: string, pushed: string): boolean;
+  push(commit: string): void;
+  /** Throws when it cannot ask. */
+  deploy(commit: string): Deploy;
+}
+
+const run = (file: string, args: string[], cwd?: string) => execFileSync(file, args,
+  { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
+
+/** What must hold before a run that may ship: returns where it would push. */
+export function checkShip(repo: string, branch: string, base: string): string {
+  try { run('gh', ['auth', 'status']); } catch { throw new Error('gh is not signed in: run `gh auth login`'); }
+  const url = run('git', ['remote', 'get-url', 'origin'], repo);
+  if (!/github\.com[:/]/.test(url)) throw new Error(`${repo}: origin is not on GitHub`);
+  if (run('git', ['ls-remote', url, `refs/heads/${branch}`]).split('\t')[0] !== base)
+    throw new Error(`${repo}: HEAD is not what origin's ${branch} has. Pull or push first.`);
+  return url;
+}
+
+export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh', job = 'deploy'): Remote {
+  const git = (...args: string[]) => run('git', args, hostGit);
+  const ref = `refs/heads/${branch}`;
+  const repo = /github\.com[:/]([^/]+\/[^/]+?)(\.git)?$/.exec(url)?.[1] ?? url;
+  const commitTree = (of: string, parent: string, message: string) =>
+    git('-c', 'user.name=dark-factory', '-c', 'user.email=factory@localhost',
+      'commit-tree', `${of}^{tree}`, '-p', parent, '-m', message);
+  return {
+    head: () => git('ls-remote', url, ref).split('\t')[0],
+    squash: (base, candidate, message) => commitTree(candidate, base, message),
+    revert: (base, pushed, message) => commitTree(base, pushed, message),
+    reverts(head, base, pushed) {
+      try {
+        return git('rev-parse', `${head}^`) === pushed && git('rev-parse', `${head}^{tree}`) === git('rev-parse', `${base}^{tree}`);
+      } catch { return false; } // not a commit the factory made
+    },
+    push: (commit) => { git('push', '-q', url, `${commit}:${ref}`); },
+    deploy(commit) {
+      const [latest] = JSON.parse(run(gh,
+        ['run', 'list', '--repo', repo, '--workflow', workflow, '--commit', commit, '--json', 'databaseId,status,conclusion']));
+      if (!latest || latest.status !== 'completed') return 'pending';
+      if (latest.conclusion === 'failure') return 'failure';
+      if (latest.conclusion !== 'success') return 'unknown';
+      // A workflow whose jobs were skipped deployed nothing: the deploy job itself must have run.
+      const { jobs } = JSON.parse(run(gh, ['run', 'view', String(latest.databaseId), '--repo', repo, '--json', 'jobs']));
+      return jobs.some((j: { name: string; conclusion: string }) => j.name === job && j.conclusion === 'success')
+        ? 'success' : 'unknown';
+    },
+  };
+}

@@ -1,0 +1,74 @@
+# dark-factory
+
+Give it one goal for a web app in a git repository. You approve what "done" means once; it builds and
+checks unattended until there is a preview or a specific question. Nothing is pushed or deployed,
+unless the project opts in to shipping (below).
+
+Design: `docs/superpowers/specs/`. Tool facts and subscription terms: `docs/probe.md`.
+
+## Setup
+
+    scripts/build-image.sh          # again after an agent CLI updates
+    scripts/login.sh claude         # in a real terminal
+    scripts/login.sh agy            # quit once signed in
+    scripts/login.sh opencode       # your OpenCode account
+    scripts/probe.sh <tool> <model>
+
+Which tool and model each role uses, and the limits: `settings/tools.json`. Only list a tool as judge
+once it passes every probe, including `login-private` and `judge-image`.
+Each target repository needs `projects/<folder name>.json` (see `projects/piano-coach.json`).
+
+## Use
+
+    src/cli.ts new <repo> "<goal>"
+    src/cli.ts approve <run>
+    src/cli.ts run <run>
+    src/cli.ts answer <run> "<text>" [--add-runs N] [--add-hours H] [--rule ID=pass|fail] [--redefine]
+    src/cli.ts verdict <run> yes|no
+
+    src/cli.ts ship <run>        # ship what the factory would not, or resume a ship that stopped
+    src/cli.ts rollback <run>
+    src/cli.ts record            # confidence against what happened
+
+`npm link` makes these available as `factory`. Everything about a run is in `runs/<id>/`.
+
+Before asking you to approve, the factory runs the new tests on today's code and has the judge check
+them and their screenshots. Faulty tests go back to the definer, twice at most; what is left is shown
+to you with the number of tests that already pass.
+
+## Shipping by confidence
+
+Add to `projects/<name>.json`:
+
+    "ship": { "branch": "main", "workflow": "deploy.yml", "threshold": 80, "protected": ["worker/**"] }
+
+(`threshold` and `protected` are optional.) After the checks pass, an attacker writes tests to break
+the change. A failure the judge calls real goes back to the builder. Otherwise the attacker gives a
+confidence, and at the threshold or above the factory pushes one commit to the branch, waits for the
+deploy workflow (its job named `deploy` must succeed, so auto-deploy has to be on), and reverts if it fails. Workflows, dependencies, Cloudflare settings, migrations,
+score files, new binaries, links, `.env*`, `.dev.vars*`, `.wrangler/` and the project's `configFiles`
+always come to you. Edited tests do not: the judge rules on whether they weaken anything.
+
+**Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
+installs, tests or builds beside a deploy token lets any shipped change read it.
+
+Needs `gh` signed in, an `origin` on GitHub, and a checkout equal to the remote branch. Your checkout
+is not updated: pull when you want to. After shipping, say `factory verdict <run> yes|no`; no answer
+is recorded as unknown. The threshold is yours to change.
+
+## Known limits
+
+- Agent containers have open network access while holding that tool's login, so malicious code
+  (for example an npm package the builder installs) could steal it. Revoke a factory login from
+  the provider's account page (Anthropic, Google, OpenCode), then delete `logins/<tool>/`. Signing out
+  on your own machine does not touch the factory's login, and deleting the folder alone does not
+  revoke it.
+- Google's terms for consumer plans are ambiguous about this use of `agy`; see `docs/probe.md`.
+- Code from a run is untrusted until you have looked at it. The preview command runs it in a
+  container; running the `factory/<run>` branch yourself runs it on your machine.
+- Confidence is a model's estimate. Until the record has outcomes, nothing shows what 80 means.
+- The attacker and judge read text the builder wrote and can be talked into passing it.
+- A rollback happens when the deploy workflow fails. A smoke test sees only what it checks, so a
+  broken feature can stay live until you run `factory rollback`.
+- Shipped app code can read whatever the deployed app can read.
+- Tests: `npm test`.
