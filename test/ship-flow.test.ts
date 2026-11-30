@@ -11,7 +11,8 @@ import { newRun, step, type Event, type RunState } from '../src/domain/run.ts';
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
 const wait = { pollMs: 5, timeoutMs: 80 };
-const completed = (conclusion: string) => JSON.stringify([{ status: 'completed', conclusion }]);
+const completed = (conclusion: string) => JSON.stringify([{ databaseId: 7, status: 'completed', conclusion }]);
+const jobs = (deploy: string) => JSON.stringify({ jobs: [{ name: 'build', conclusion: deploy }, { name: 'deploy', conclusion: deploy }] });
 
 /** gh answers with each reply in turn, repeating the last. "ERR" makes it fail. */
 function setup(...replies: string[]) {
@@ -33,8 +34,11 @@ function setup(...replies: string[]) {
 
   const queue = join(dir, 'replies');
   writeFileSync(queue, (replies.length ? replies : [completed('success')]).join('\n') + '\n');
+  const jobsFile = join(dir, 'jobs');
+  writeFileSync(jobsFile, jobs('success'));
   const gh = join(dir, 'gh');
   writeFileSync(gh, `#!/usr/bin/env bash
+if [ "$2" = view ]; then cat '${jobsFile}'; exit 0; fi
 line="$(head -n1 '${queue}')"
 if [ "$(wc -l < '${queue}')" -gt 1 ]; then sed -i 1d '${queue}'; fi
 echo "$*" >> '${dir}/gh.log'
@@ -58,7 +62,8 @@ echo "$line"
     return git(other, 'rev-parse', 'HEAD');
   };
   const go = (from = state) => ship(remote, from, apply, wait);
-  return { dir, origin, host, base, candidate, remote, apply, main, tree, interloper, go, state: () => state };
+  const skipDeploy = () => writeFileSync(jobsFile, jobs('skipped'));
+  return { dir, origin, host, base, candidate, remote, apply, main, tree, interloper, go, skipDeploy, state: () => state };
 }
 
 test('shouldPushOneCommitWithTheVerifiedTree', async () => {
@@ -157,5 +162,24 @@ test('shouldKeepTheRunUnshippedWhenThePushIsRejected', async () => {
   const out = await s.go();
   assert.equal(out.escalation?.kind, 'ship');
   assert.match(out.escalation!.question, /rejected|protected/);
+  assert.equal(s.main(), s.base);
+});
+
+test('shouldNotClaimShippedWhenTheDeployJobNeverRan', async () => {
+  const s = setup(completed('success'));
+  s.skipDeploy();
+  const out = await s.go();
+  assert.equal(out.escalation?.kind, 'ship');
+  assert.equal(s.main(), out.pushed);
+});
+
+test('shouldNotSendAgainWhatSomeoneRemoved', async () => {
+  const s = setup('[]');
+  const stuck = await s.go();
+  assert.equal(stuck.sent, true);
+  git(s.origin, 'update-ref', 'refs/heads/main', s.base);
+  const again = await s.go(s.apply(stuck, { type: 'forceShip' }));
+  assert.equal(again.escalation?.kind, 'ship');
+  assert.match(again.escalation!.question, /removed/);
   assert.equal(s.main(), s.base);
 });

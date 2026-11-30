@@ -20,6 +20,7 @@ const code = (title: string) => `test('${title}', async () => {})`;
 interface Over {
   link?: boolean; file?: string; guard?: boolean;
   outcome?: 'expected' | 'unexpected' | 'none'; ruling?: 'real' | 'wrong' | 'unsure'; confidence?: number;
+  oneSize?: boolean; second?: boolean;
 }
 
 function setup(over: Over = {}) {
@@ -57,14 +58,17 @@ function setup(over: Over = {}) {
       let stdout = '';
       if (req.name.endsWith('-attacker'))
         stdout = attackerRuns++ === 0
-          ? JSON.stringify({ tests: [{ file: 'page2.spec.ts', title: 'later pages follow', code: code('later pages follow') }] })
+          ? JSON.stringify({ tests: [{ file: 'page2.spec.ts', title: 'later pages follow', code: code('later pages follow') },
+              ...(over.second ? [{ file: 'again.spec.ts', title: 'plays again', code: code('plays again') }] : [])] })
           : JSON.stringify({ confidence: over.confidence ?? 85, unchecked: ['real audio'], concerns: ['SECRET-CONCERN'] });
       if (req.name.endsWith('-e2e')) {
         ranWith.push(readdirSync(host(req, '/checks')).sort());
         const outcome = over.outcome ?? 'expected';
-        for (const p of ['ipad', 'phone'])
-          writeFileSync(join(host(req, '/results'), `report-${p}.json`), JSON.stringify({ suites: [{ specs:
-            outcome === 'none' ? [] : [{ title: 'later pages follow', tests: [{ status: p === 'phone' ? outcome : 'expected' }] }] }] }));
+        const specs = (p: string) => [
+          ...(outcome === 'none' ? [] : [{ title: 'later pages follow', tests: [{ status: p === 'phone' ? outcome : 'expected' }] }]),
+          { title: 'plays again', tests: [{ status: 'expected' }] }];
+        for (const p of over.oneSize ? ['ipad'] : ['ipad', 'phone'])
+          writeFileSync(join(host(req, '/results'), `report-${p}.json`), JSON.stringify({ suites: [{ specs: specs(p) }] }));
         stdout = 'Error: the second line never showed';
       }
       if (req.name.endsWith('-judge'))
@@ -116,9 +120,21 @@ test('shouldSendARealDefectBackAndKeepItsTestAsACheck', async () => {
 });
 
 test('shouldDropADefectTheJudgeCallsWrong', async () => {
-  const e = await setup({ outcome: 'unexpected', ruling: 'wrong' }).event();
+  const e = await setup({ outcome: 'unexpected', ruling: 'wrong', second: true }).event();
   assert.equal(e.proven, null);
+  assert.equal(e.attacked, true);
   assert.equal(e.confidence, 85);
+});
+
+test('shouldNotCountAsAttackedWhenEveryFailureWasAWrongTest', async () => {
+  const e = await setup({ outcome: 'unexpected', ruling: 'wrong' }).event();
+  assert.equal(e.attacked, false);
+  assert.equal(e.confidence, null);
+});
+
+test('shouldNotCountATestThatRanOnOneScreenSizeAsPassed', async () => {
+  const e = await setup({ oneSize: true }).event();
+  assert.equal(e.attacked, false);
 });
 
 test('shouldHaveNoConfidenceWhenARulingIsUnsure', async () => {

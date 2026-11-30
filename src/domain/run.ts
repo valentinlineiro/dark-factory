@@ -23,6 +23,7 @@ export interface RunState {
   threshold: number | null; // null: this project does not ship
   confidence: number | null;
   pushed: string | null; // the commit sent to the remote, recorded before pushing
+  sent: boolean; // the remote accepted it
   decidedBy: 'factory' | 'user' | null;
 }
 export type Event =
@@ -39,6 +40,7 @@ export type Event =
   | { type: 'attacked'; proven: string | null; protected: string[]; confidence: number | null; attacked: boolean; notes: string }
   | { type: 'forceShip' }
   | { type: 'pushing'; commit: string }
+  | { type: 'sent' }
   | { type: 'shipped' }
   | { type: 'shipFailed'; reason: string }
   | { type: 'rolledBack'; reason: string };
@@ -55,7 +57,7 @@ export function newRun(id: string, goal: string, repo: string, baseCommit: strin
     builds: 0, buildAllowance: limits.builds, agentRuns: 0, maxAgentRuns: limits.agentRuns,
     activeMs: 0, maxMs: limits.hours * HOUR,
     commit: null, builderVendor: null, results: [], note: null, escalation: null,
-    threshold, confidence: null, pushed: null, decidedBy: null,
+    threshold, confidence: null, pushed: null, sent: false, decidedBy: null,
   };
 }
 
@@ -195,6 +197,9 @@ export function step(state: RunState, event: Event): RunState {
     case 'pushing':
       require('shipping');
       return { ...state, pushed: event.commit };
+    case 'sent':
+      require('shipping');
+      return { ...state, sent: true };
     case 'shipped':
       require('shipping');
       return { ...state, phase: 'shipped' };

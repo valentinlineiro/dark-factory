@@ -41,8 +41,8 @@ Add to `projects/<name>.json`:
 (`threshold` and `protected` are optional.) After the checks pass, an attacker writes tests to break
 the change. A failure the judge calls real goes back to the builder. Otherwise the attacker gives a
 confidence, and at the threshold or above the factory pushes one commit to the branch, waits for the
-deploy workflow, and reverts if it fails. Workflows, dependencies, Cloudflare settings, migrations,
-score files, new binaries and links always come to you.
+deploy workflow (its job named `deploy` must succeed, so auto-deploy has to be on), and reverts if it fails. Workflows, dependencies, Cloudflare settings, migrations,
+score files, new binaries, links, `.env*`, `.dev.vars*` and `.wrangler/` always come to you.
 
 **Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
 installs, tests or builds beside a deploy token lets any shipped change read it.

@@ -31,8 +31,13 @@ export async function ship(remote: Remote, state: RunState, apply: Apply, wait: 
       commit = remote.squash(current.baseCommit, current.commit!, `factory: ${current.goal}`);
       current = apply(current, { type: 'pushing', commit });
       remote.push(commit);
-    } else if (head === current.baseCommit) remote.push(commit); // recorded, but it never landed
-    else if (remote.reverts(head, current.baseCommit, commit))
+      current = apply(current, { type: 'sent' });
+    } else if (head === current.baseCommit) {
+      if (current.sent) return failed(apply, current,
+        `${commit} was on the branch and someone removed it. The factory will not send it again.`);
+      remote.push(commit); // recorded, but it never landed
+      current = apply(current, { type: 'sent' });
+    } else if (remote.reverts(head, current.baseCommit, commit))
       return rollback(remote, current, apply, wait, 'it had already been reverted');
     else if (head !== commit)
       return failed(apply, current, `The remote branch moved past what the factory sent (${commit}). Check it by hand.`);

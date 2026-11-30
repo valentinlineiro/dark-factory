@@ -48,6 +48,8 @@ export function parseConfidence(v: unknown): { confidence: number | null; unchec
 
 export const PROTECTED = ['.github/**', '**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json',
   '**/yarn.lock', '**/pnpm-lock.yaml', '**/.npmrc', '**/wrangler.*', '**/migrations/**',
+  // wrangler reads these from the project folder, beside the deploy token.
+  '**/.env*', '**/.env*/**', '**/.dev.vars*', '**/.wrangler/**',
   '**/*.pdf', '**/*.mxl', '**/*.musicxml', '**/*.xml'];
 
 /** `**` spans folders, `*` stays within one. Case does not matter. */

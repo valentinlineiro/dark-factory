@@ -30,9 +30,11 @@ async function execute(deps: AttackDeps, dir: string, id: string, project: Proje
       writeFileSync(join(own, test.file), test.code);
       const report = fresh(join(out, 'results', test.file));
       const r = await run(own, report);
-      const statuses = r.code === 0 && !r.timedOut
-        ? viewports.flatMap((v) => statusesOf(report, v, test.title).flat()).filter((s) => s !== 'skipped') : [];
-      const outcome = statuses.length === 0 ? 'could not run' : statuses.every((s) => s === 'expected') ? 'passed' : 'failed';
+      const sizes = r.code === 0 && !r.timedOut
+        ? viewports.map((v) => statusesOf(report, v, test.title).flat().filter((s) => s !== 'skipped')) : [];
+      // A failure on either size counts. A pass needs both: half a run is not a pass.
+      const outcome = sizes.flat().some((s) => s !== 'expected') ? 'failed'
+        : sizes.length > 0 && sizes.every((s) => s.length > 0) ? 'passed' : 'could not run';
       results.push({ ...test, outcome, output: (r.stdout + '\n' + r.stderr).trim().slice(-3000) });
     }
     return results;
@@ -93,7 +95,6 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
   if (!proposed.ok) return { noTool: proposed.reason, attempts };
 
   const results = await execute(deps, dir, state.id, project, out, proposed.value.tests);
-  const ran = results.filter((r) => r.outcome !== 'could not run');
   const failed = results.filter((r) => r.outcome === 'failed');
 
   let rulings: Record<string, Ruling> = {};
@@ -119,14 +120,16 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
       `An attack on this change found a defect. This test must pass:\n--- ${t.file} ---\n${t.code}\n--- its output ---\n${t.output}`);
     return done({ attacked: true, proven: proven.join('\n\n'), notes: tests });
   }
-  if (!ran.length) return done({ notes: tests });
+  // A test the judge calls wrong is a broken test: surviving it proves nothing.
+  const survived = results.some((r) => r.outcome === 'passed');
+  if (!survived && !failed.some((t) => rulings[t.file] === 'unsure')) return done({ notes: tests });
 
   const rated = await ask('attacker', `Round 2: your tests have run.\n${table}\nGive your confidence.`, parseConfidence);
   if (!rated.ok) return { noTool: rated.reason, attempts };
   const { confidence, unchecked, concerns } = rated.value;
   const unsure = failed.some((t) => rulings[t.file] === 'unsure');
   return done({
-    attacked: true,
+    attacked: survived,
     confidence: unsure ? null : confidence,
     notes: [tests,
       ...(unsure ? [`The judge could not tell whether a failure is real (the attacker said ${confidence ?? 'nothing'}).`] : []),

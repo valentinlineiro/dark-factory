@@ -46,7 +46,10 @@ function apply(dir: string, state: RunState, event: Event): RunState {
       `\nShip it anyway: factory ship ${next.id}\nSend it back: factory answer ${next.id} "…"\n`);
     if (kind === 'ship') appendFileSync(join(dir, 'escalation.md'),
       `\nTry again or keep watching: factory ship ${next.id}\n${next.pushed ? `Undo: factory rollback ${next.id}\n` : ''}`);
-  } else rmSync(join(dir, 'escalation.md'), { force: true });
+  } else if (next.phase === 'reverted')
+    // Left on disk: an unattended run must not say "check production" only on a closed terminal.
+    writeFileSync(join(dir, 'escalation.md'), `# Rolled back\n\nGoal: ${next.goal}\n\n${next.note}\n`);
+  else rmSync(join(dir, 'escalation.md'), { force: true });
   return next;
 }
 
@@ -184,7 +187,8 @@ const shipping = (deps: Deps, dir: string, state: RunState): Promise<RunState> =
 function record(deps: Deps, dir: string, state: RunState, event: Line['event'], verdictValue: Line['verdict'] = null): void {
   appendRecord(deps.root, {
     run: state.id, project: basename(state.repo), goal: state.goal, event, confidence: state.confidence,
-    threshold: state.threshold, decidedBy: state.decidedBy, commit: state.pushed, verdict: verdictValue,
+    threshold: state.threshold, decidedBy: state.decidedBy,
+    commit: state.sent ? state.pushed : null, verdict: verdictValue,
   });
 }
 

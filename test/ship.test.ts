@@ -35,7 +35,7 @@ test('shouldTreatAMissingRulingAsUnsure', () => {
 test('shouldProtectWorkflowsDependenciesCloudflareMigrationsAndScores', () => {
   for (const path of ['.github/workflows/deploy.yml', 'package.json', 'web/package.json', 'package-lock.json',
     'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', '.npmrc', 'wrangler.jsonc', 'api/wrangler.toml',
-    'migrations/0004_x.sql', 'db/migrations/a/b.sql', 'book.pdf', 'public/Song.MXL', 'a/b.musicxml', 'score.xml'])
+    '.env', 'web/.env.production', '.dev.vars', '.wrangler/deploy/config.json', 'migrations/0004_x.sql', 'db/migrations/a/b.sql', 'book.pdf', 'public/Song.MXL', 'a/b.musicxml', 'score.xml'])
     assert.ok(listed(path), path);
   for (const path of ['src/app/app.ts', 'docs/github.md', 'src/migrations.ts', 'my-package.json', 'DESIGN.md'])
     assert.ok(!listed(path), path);

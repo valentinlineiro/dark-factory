@@ -28,7 +28,7 @@ export function checkShip(repo: string, branch: string, base: string): string {
   return url;
 }
 
-export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh'): Remote {
+export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh', job = 'deploy'): Remote {
   const git = (...args: string[]) => run('git', args, hostGit);
   const ref = `refs/heads/${branch}`;
   const repo = /github\.com[:/]([^/]+\/[^/]+?)(\.git)?$/.exec(url)?.[1] ?? url;
@@ -47,9 +47,14 @@ export function githubRemote(hostGit: string, url: string, branch: string, workf
     push: (commit) => { git('push', '-q', url, `${commit}:${ref}`); },
     deploy(commit) {
       const [latest] = JSON.parse(run(gh,
-        ['run', 'list', '--repo', repo, '--workflow', workflow, '--commit', commit, '--json', 'status,conclusion']));
+        ['run', 'list', '--repo', repo, '--workflow', workflow, '--commit', commit, '--json', 'databaseId,status,conclusion']));
       if (!latest || latest.status !== 'completed') return 'pending';
-      return latest.conclusion === 'success' || latest.conclusion === 'failure' ? latest.conclusion : 'unknown';
+      if (latest.conclusion === 'failure') return 'failure';
+      if (latest.conclusion !== 'success') return 'unknown';
+      // A workflow whose jobs were skipped deployed nothing: the deploy job itself must have run.
+      const { jobs } = JSON.parse(run(gh, ['run', 'view', String(latest.databaseId), '--repo', repo, '--json', 'jobs']));
+      return jobs.some((j: { name: string; conclusion: string }) => j.name === job && j.conclusion === 'success')
+        ? 'success' : 'unknown';
     },
   };
 }

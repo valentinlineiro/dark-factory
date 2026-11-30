@@ -254,3 +254,10 @@ test('shouldCountSilenceAsUnknownNotYes', () => {
   const bands = summary([line, { ...line, run: 'b', commit: null }]);
   assert.deepEqual(bands['80-89'], { yes: 0, no: 0, rolledBack: 0, unknown: 1 });
 });
+
+test('shouldLeaveANoteOnDiskWhenAChangeWasRolledBack', async () => {
+  const s = setup({ confidence: 92 });
+  const dir = await run(s);
+  await rollbackRun(s.deps, dir);
+  assert.match(readFileSync(join(dir, 'escalation.md'), 'utf8'), /Rolled back/);
+});
