@@ -199,10 +199,10 @@ export function step(state: RunState, event: Event): RunState {
       require('shipping');
       return { ...state, phase: 'shipped' };
     case 'shipFailed':
-      require('shipping', 'shipped');
+      if (state.escalation?.kind !== 'ship') require('shipping', 'shipped');
       return escalate(state, 'ship', 'ship', event.reason);
     case 'rolledBack':
-      require('shipping', 'shipped');
-      return { ...state, phase: 'reverted', note: event.reason };
+      if (state.escalation?.kind !== 'ship' || !state.pushed) require('shipping', 'shipped');
+      return { ...state, phase: 'reverted', note: event.reason, escalation: null };
   }
 }

@@ -1,0 +1,45 @@
+// The only code that publishes. It runs on the host with the user's own git and gh logins,
+// from the host-owned repository: no agent and no container ever has either.
+import { execFileSync } from 'node:child_process';
+
+export type Deploy = 'pending' | 'success' | 'failure' | 'unknown';
+export interface Remote {
+  head(): string;
+  /** One commit with the candidate's files on top of base: the builder's history is not published. */
+  squash(base: string, candidate: string, message: string): string;
+  revert(base: string, pushed: string, message: string): string;
+  /** Whether head is a revert of pushed back to base. */
+  reverts(head: string, base: string, pushed: string): boolean;
+  push(commit: string): void;
+  /** Throws when it cannot ask. */
+  deploy(commit: string): Deploy;
+}
+
+const run = (file: string, args: string[], cwd?: string) =>
+  execFileSync(file, args, { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh'): Remote {
+  const git = (...args: string[]) => run('git', args, hostGit);
+  const ref = `refs/heads/${branch}`;
+  const repo = /github\.com[:/]([^/]+\/[^/]+?)(\.git)?$/.exec(url)?.[1] ?? url;
+  const commitTree = (of: string, parent: string, message: string) =>
+    git('-c', 'user.name=dark-factory', '-c', 'user.email=factory@localhost',
+      'commit-tree', `${of}^{tree}`, '-p', parent, '-m', message);
+  return {
+    head: () => git('ls-remote', url, ref).split('\t')[0],
+    squash: (base, candidate, message) => commitTree(candidate, base, message),
+    revert: (base, pushed, message) => commitTree(base, pushed, message),
+    reverts(head, base, pushed) {
+      try {
+        return git('rev-parse', `${head}^`) === pushed && git('rev-parse', `${head}^{tree}`) === git('rev-parse', `${base}^{tree}`);
+      } catch { return false; } // not a commit the factory made
+    },
+    push: (commit) => { git('push', '-q', url, `${commit}:${ref}`); },
+    deploy(commit) {
+      const [latest] = JSON.parse(run(gh,
+        ['run', 'list', '--repo', repo, '--workflow', workflow, '--commit', commit, '--json', 'status,conclusion']));
+      if (!latest || latest.status !== 'completed') return 'pending';
+      return latest.conclusion === 'success' || latest.conclusion === 'failure' ? latest.conclusion : 'unknown';
+    },
+  };
+}
