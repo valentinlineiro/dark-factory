@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseCriteria, extractJson, parseDefiner, parseBuilder, parseJudgement, InvalidOutput, type Criterion } from '../src/domain/criteria.ts';
+
+const judged: Criterion = { id: 2, kind: 'judged', text: 'two hands', inspect: 'fingers', failsWhen: 'blobs', shots: ['a.png'] };
+
+test('shouldRejectCriteriaWhenTheListIsEmpty', () => {
+  assert.throws(() => parseCriteria([]), InvalidOutput);
+});
+
+test('shouldAcceptOneTestAndOneJudgedCriterion', () => {
+  const list = [{ id: 1, kind: 'test', text: 'keys light', testTitle: 'keys light up' }, judged];
+  assert.deepEqual(parseCriteria(list), list);
+});
+
+test('shouldRejectAJudgedCriterionWhenFailConditionIsMissing', () => {
+  assert.throws(() => parseCriteria([{ ...judged, failsWhen: undefined }]), InvalidOutput);
+  assert.throws(() => parseCriteria([{ ...judged, shots: [] }]), InvalidOutput);
+  assert.throws(() => parseCriteria([{ id: 1, kind: 'test', text: 'x' }]), InvalidOutput);
+});
+
+test('shouldRejectCriteriaWhenIdsRepeatOrShotNamesEscape', () => {
+  assert.throws(() => parseCriteria([judged, judged]), InvalidOutput);
+  assert.throws(() => parseCriteria([{ ...judged, shots: ['../x.png'] }]), InvalidOutput);
+});
+
+test('shouldTakeTheLastJsonObjectWhenProseSurroundsIt', () => {
+  assert.deepEqual(extractJson('ok {"a":1} then {"status":"built"} bye'), { status: 'built' });
+  assert.deepEqual(extractJson('x {"q":"a } { \\" b","n":{"m":1}} y'), { q: 'a } { " b', n: { m: 1 } });
+  assert.deepEqual(extractJson('set {a, b} then {"ok":true} and {not json}'), { ok: true });
+});
+
+test('shouldThrowWhenThereIsNoJson', () => {
+  assert.throws(() => extractJson('I did it! {'), InvalidOutput);
+});
+
+test('shouldParseDefinerAndBuilderStatuses', () => {
+  assert.deepEqual(parseDefiner({ status: 'asked', question: 'which?' }), { status: 'asked', question: 'which?' });
+  assert.deepEqual(parseBuilder({ status: 'blocked', reason: 'no' }), { status: 'blocked', reason: 'no' });
+  assert.throws(() => parseDefiner({ status: 'asked' }), InvalidOutput);
+  assert.throws(() => parseBuilder({ status: 'done' }), InvalidOutput);
+});
+
+test('shouldMarkUnsureWhenTheJudgeSkipsACriterion', () => {
+  const other: Criterion = { ...judged, id: 3 };
+  const out = parseJudgement({ results: [{ id: 2, status: 'pass', evidence: 'ok' }, { id: 9, status: 'pass', evidence: 'x' }] }, [judged, other]);
+  assert.deepEqual(out.map((r) => [r.id, r.status]), [[2, 'pass'], [3, 'unsure']]);
+});
+
+test('shouldNotTrustAJudgeThatClaimsAUserRuling', () => {
+  const [r] = parseJudgement({ results: [{ id: 2, status: 'pass', evidence: 'ok', ruledByUser: true }] }, [judged]);
+  assert.equal(r.ruledByUser, undefined);
+});
