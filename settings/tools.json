@@ -6,6 +6,7 @@
       { "tool": "agy", "model": "gemini-4-neon-high", "vendor": "google" }
     ],
     "builder": [
+      { "tool": "agy", "model": "gemini-4-hydrogen-medium", "vendor": "google" },
       { "tool": "opencode", "model": "opencode/hy4-flash-free", "vendor": "tencent" },
       { "tool": "agy", "model": "gemini-3.8-flash-medium", "vendor": "google" }
     ],

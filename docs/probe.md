@@ -30,9 +30,13 @@ Nemotron is not used: NVIDIA trial terms, "do not submit personal or confidentia
 provider. Free models are offered for a limited time.
 
 | agy, gemini-3.8-flash-medium | pass | pass | pass | pass | **fail** | pass |
+| agy, gemini-4-hydrogen-medium | pass | pass | pass | pass | **fail** | pass |
 | claude, claude-fable-5-2 | refused: "You're out of usage credits" | | | | | |
 
 So `agy` may build but never judge.
+
+Later on 2026-11-30 the user switched the builder to agy Gemini 4 Hydrogen (medium), with Hy4 and Gemini 3.8 Flash
+as fallbacks: free quotas run out and Hy4 was slow.
 
 Roles (user's decision, 2026-11-30: strongest judge, cheapest builder): builder Hy4 Flash free then agy
 Gemini 3.8 Flash; judge Claude Opus 5.5 only; definer Claude Opus 5.5. OpenCode stores its login in `opencode.db`, table `credential`.
