@@ -58,7 +58,8 @@ function setup(over: { count?: string; title?: string; shot?: boolean; picks?: P
           writeFileSync(join(results, `report-${p}.json`), JSON.stringify({ suites: [{ suites: [{ specs: [
             { title: over.title ?? 'keys light', tests: [{ projectName: p, status: 'expected' }] }] }] }] }));
           mkdirSync(join(results, 'shots', p), { recursive: true });
-          if (over.shot !== false) writeFileSync(join(results, 'shots', p, 'hands.png'), 'png');
+          if (over.shot !== false)
+            for (const name of ['hands.png', `hands-${p}.png`]) writeFileSync(join(results, 'shots', p, name), 'png');
         }
       }
       if (req.name.endsWith('-judge')) stdout = over.judge ?? '{"results":[{"id":2,"status":"pass","evidence":"fingers clear"}]}';
@@ -144,4 +145,18 @@ test('shouldNotPassTheJudgesWordsOnToTheBuilder', async () => {
   assert.doesNotMatch(out.report, /SECRET-TOKEN-123/);
   assert.match(out.report, /criterion 2 fail: hands.*blobs/);
   assert.equal(out.results[1].evidence, 'SECRET-TOKEN-123');
+});
+
+test('shouldExpectADeviceNamedScreenshotOnlyFromThatDevice', async () => {
+  const only: Criterion[] = [criteria[0], { ...criteria[1], shots: ['hands-ipad.png', 'hands-phone.png'] }];
+  const s = setup({ only });
+  assert.deepEqual(statuses(await s.go()), ['pass', 'pass']);
+  const judge = s.calls.find((c) => c.name.endsWith('-judge'))!.argv.join('\n');
+  assert.match(judge, /shots\/ipad\/hands-ipad\.png/);
+  assert.doesNotMatch(judge, /shots\/ipad\/hands-phone\.png/);
+});
+
+test('shouldFailWhenADeviceNamedScreenshotIsMissing', async () => {
+  const only: Criterion[] = [criteria[0], { ...criteria[1], shots: ['hands-phone.png'] }];
+  assert.deepEqual(statuses(await setup({ only, shot: false }).go()), ['pass', 'fail']);
 });

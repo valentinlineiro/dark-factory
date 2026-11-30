@@ -81,8 +81,14 @@ function playwrightPassed(results: string, title: string): boolean {
   });
 }
 
-const shotExists = (results: string, viewport: string, name: string) => {
-  const path = join(results, 'shots', viewport, name);
+/** Where a shot lands, as viewport/name: a name ending in a device is taken on that device only. */
+const shotPaths = (name: string) => {
+  const own = viewports.filter((v) => name.endsWith(`-${v}.png`));
+  return (own.length ? own : viewports).map((v) => `${v}/${name}`);
+};
+
+const shotExists = (results: string, shot: string) => {
+  const path = join(results, 'shots', shot);
   return existsSync(path) && lstatSync(path).isFile();
 };
 
@@ -148,7 +154,7 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
       verdicts.set(c.id, { id: c.id, status: ok ? 'pass' : 'fail',
         evidence: ok ? `"${c.testTitle}" passed on ${viewports.join(' and ')}` : `"${c.testTitle}" did not pass on both screen sizes` });
     } else {
-      const missing = viewports.flatMap((v) => c.shots!.filter((s) => !shotExists(results, v, s)).map((s) => `${v}/${s}`));
+      const missing = c.shots!.flatMap(shotPaths).filter((shot) => !shotExists(results, shot));
       if (missing.length) verdicts.set(c.id, { id: c.id, status: 'fail', evidence: `screenshots not produced: ${missing.join(', ')}` });
     }
   }
@@ -188,7 +194,7 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   writeFileSync(join(evidence, 'diff.patch'), diff(bare, state.baseCommit, commit));
   writeFileSync(join(evidence, 'checks.txt'), `${built.output}\n${tail(e2e)}`);
   writeFileSync(join(evidence, 'changed-tests-and-config.txt'), [...tests.modified, ...configs].join('\n') || 'none');
-  const images = judged.flatMap((c) => c.shots!.flatMap((s) => viewports.map((v) => `/evidence/shots/${v}/${s}`)));
+  const images = [...new Set(judged.flatMap((c) => c.shots!.flatMap(shotPaths)))].map((shot) => `/evidence/shots/${shot}`);
   const prompt = [
     readFileSync(join(factory, 'prompts/judge.md'), 'utf8'),
     `Goal: ${state.goal}`,
