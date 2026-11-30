@@ -16,6 +16,7 @@ export interface Deps {
   home: AgentDeps['home']; say: (message: string) => void;
 }
 
+const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 const fresh = (path: string) => { rmSync(path, { recursive: true, force: true }); mkdirSync(path, { recursive: true }); return path; };
 const stepMs = (deps: Deps) => deps.settings.limits.stepMinutes * 60_000;
@@ -83,7 +84,11 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
         for (const needed of ['done.md', 'sketch.md', 'criteria.json'])
           if (!files.includes(needed)) throw new InvalidOutput(`missing ${needed}`);
         const list = criteria(dir, 'out/definer/done');
-        if (list.length && !files.some((f) => f.startsWith('tests/'))) throw new InvalidOutput('no tests written');
+        const sources = files.filter((f) => f.startsWith('tests/')).map((f) => readOutput(out, f)).join('\n');
+        for (const c of list.filter((c) => c.kind === 'test')) {
+          if (![`'`, `"`, '`'].some((q) => sources.includes(q + c.testTitle + q)))
+            throw new InvalidOutput(`no test titled "${c.testTitle}" in tests/`);
+        }
       } catch (e) { throw new InvalidOutput((e as Error).message); }
     }
     return answer;
@@ -140,10 +145,12 @@ async function check(deps: Deps, dir: string, state: RunState): Promise<RunState
 function preview(deps: Deps, dir: string, state: RunState): void {
   const branch = `factory/${state.id}`;
   fetchBundle(state.repo, join(dir, 'candidate.bundle'), branch);
-  const where = `${state.repo}-${state.id}`;
-  const { install, serve } = project(dir);
-  deps.say(`Preview ready on branch ${branch}. Nothing was pushed. To see it:\n\n` +
-    `  git -C '${state.repo}' worktree add '${where}' ${branch} && cd '${where}' && ${install} && ${serve}\n\n` +
+  const { serve, url } = project(dir);
+  const port = new URL(url).port;
+  const src = join(dir, 'out/verify/src'); // the commit as it was checked, already installed
+  deps.say(`Preview ready. The commit is on branch ${branch}; nothing was pushed.\n` +
+    `It is code no one has reviewed, so this runs it in a container. Then open ${url}\n\n` +
+    `  docker run --rm -it -p 127.0.0.1:${port}:${port} -v ${quote(`${src}:/src`)} -w /src dark-factory:latest bash -c ${quote(serve)}\n\n` +
     `Then: factory verdict ${state.id} yes|no`);
 }
 
@@ -171,10 +178,10 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
   bareClone(source, join(dir, 'host.git'));
   cloneAt(source, commit, join(dir, 'work'));
   writeFileSync(join(dir, 'project.json'), JSON.stringify(settings, null, 2));
-  saveState(dir, newRun(id, goal, source, commit, deps.settings.limits));
-  log(dir, { kind: 'created', goal, repo: source, commit });
   deps.say(`Run ${id}: measuring the tests that pass today…`);
   await measureBaseline(verifyDeps(deps), dir, id, commit, settings);
+  saveState(dir, newRun(id, goal, source, commit, deps.settings.limits));
+  log(dir, { kind: 'created', goal, repo: source, commit, dirty });
   await drive(deps, dir);
   return dir;
 }

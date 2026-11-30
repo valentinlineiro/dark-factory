@@ -27,6 +27,8 @@ test('shouldMountReadOnlyAndDropPrivilegesWhenBuildingDockerArguments', () => {
 
 test('shouldGiveAReadOnlyRoleNoWritePermission', () => {
   assert.ok(toolCommand('claude', 'm', 'p', [], 'read').includes('Read,Glob,Grep'));
+  // Without this, reads outside the working folder (the login) are not auto-approved.
+  assert.ok(!toolCommand('claude', 'm', 'p', [], 'read').includes('--dangerously-skip-permissions'));
   assert.ok(!toolCommand('opencode', 'm', 'p', [], 'read').includes('--auto'));
 });
 

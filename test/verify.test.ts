@@ -23,7 +23,7 @@ const criteria: Criterion[] = [
   { id: 2, kind: 'judged', text: 'hands', inspect: 'fingers', failsWhen: 'blobs', shots: ['hands.png'] },
 ];
 
-function setup(over: { count?: string; title?: string; shot?: boolean; picks?: Pick[] } = {}) {
+function setup(over: { count?: string; title?: string; shot?: boolean; picks?: Pick[]; config?: boolean; judge?: string; only?: Criterion[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'df-'));
   const source = join(dir, 'source'), work = join(dir, 'work');
   mkdirSync(source);
@@ -33,6 +33,7 @@ function setup(over: { count?: string; title?: string; shot?: boolean; picks?: P
   const base = git(source, 'rev-parse', 'HEAD');
   git(dir, 'clone', '-q', source, work);
   writeFileSync(join(work, 'feature.ts'), 'x');
+  if (over.config) writeFileSync(join(work, 'package.json'), '{"scripts":{"test":"echo 999 passed"}}');
   git(work, 'add', '-A'); git(work, 'commit', '-qm', 'feature');
   bareClone(source, join(dir, 'host.git'));
   mkdirSync(join(dir, 'frozen/tests'), { recursive: true });
@@ -60,14 +61,14 @@ function setup(over: { count?: string; title?: string; shot?: boolean; picks?: P
           if (over.shot !== false) writeFileSync(join(results, 'shots', p, 'hands.png'), 'png');
         }
       }
-      if (req.name.endsWith('-judge')) stdout = '{"results":[{"id":2,"status":"pass","evidence":"fingers clear"}]}';
+      if (req.name.endsWith('-judge')) stdout = over.judge ?? '{"results":[{"id":2,"status":"pass","evidence":"fingers clear"}]}';
       return { code: 0, stdout, stderr: '', ms: 1, timedOut: false };
     },
   };
   const state = { ...newRun('r1', 'goal', source, base, { builds: 3, agentRuns: 12, hours: 4 }),
     phase: 'verifying' as const, commit: git(work, 'rev-parse', 'HEAD'), builderVendor: 'anthropic' };
   const go = async () => {
-    const out = await verify(deps, dir, state, project, criteria);
+    const out = await verify(deps, dir, state, project, over.only ?? criteria);
     assert.ok('results' in out || 'noTool' in out);
     return out;
   };
@@ -124,4 +125,23 @@ test('shouldKeepTheRunnersFilesOutOfTheAppContainer', async () => {
 test('shouldReportNoToolWhenOnlyTheBuildersVendorIsAvailable', async () => {
   const s = setup({ picks: [{ tool: 'claude', model: 'm', vendor: 'anthropic' }] });
   assert.match(String(statuses(await s.go())), /anthropic/);
+});
+
+test('shouldHaveTheJudgeRuleOnConfigChangesWhenEveryCriterionIsATest', async () => {
+  const only = [criteria[0]];
+  const silent = await setup({ config: true, only, judge: '{"results":[]}' }).go();
+  assert.ok('results' in silent);
+  assert.deepEqual(silent.results.map((r) => [r.id, r.status]), [[1, 'pass'], [0, 'unsure']]);
+  const caught = setup({ config: true, only, judge: '{"results":[{"id":0,"status":"fail","evidence":"fake test script"}]}' });
+  assert.deepEqual(statuses(await caught.go()), ['pass', 'fail']);
+  const noJudge = setup({ config: true, only, picks: [] });
+  assert.ok('noTool' in (await noJudge.go()));
+});
+
+test('shouldNotPassTheJudgesWordsOnToTheBuilder', async () => {
+  const out = await setup({ judge: '{"results":[{"id":2,"status":"fail","evidence":"SECRET-TOKEN-123"}]}' }).go();
+  assert.ok('results' in out);
+  assert.doesNotMatch(out.report, /SECRET-TOKEN-123/);
+  assert.match(out.report, /criterion 2 fail: hands.*blobs/);
+  assert.equal(out.results[1].evidence, 'SECRET-TOKEN-123');
 });

@@ -13,7 +13,8 @@ Design: `docs/superpowers/specs/`. Tool facts and subscription terms: `docs/prob
     scripts/login.sh opencode       # choose GitHub Copilot
     scripts/probe.sh <tool> <model>
 
-Which tool and model each role uses, and the limits: `settings/tools.json`.
+Which tool and model each role uses, and the limits: `settings/tools.json`. The judge list is empty
+until a tool passes every probe, including `login-private`; add it then.
 Each target repository needs `projects/<folder name>.json` (see `projects/piano-coach.json`).
 
 ## Use
@@ -29,10 +30,11 @@ Each target repository needs `projects/<folder name>.json` (see `projects/piano-
 ## Known limits
 
 - Agent containers have open network access while holding that tool's login, so malicious code
-  (for example an npm package the builder installs) could steal it. Revoke a login by signing the
-  tool out (`claude auth logout`, `opencode auth logout`) or from the provider's account page,
-  then delete `logins/<tool>/`.
+  (for example an npm package the builder installs) could steal it. Revoke a factory login from
+  the provider's account page (Anthropic, Google, GitHub), then delete `logins/<tool>/`. Signing out
+  on your own machine does not touch the factory's login, and deleting the folder alone does not
+  revoke it.
 - Google's terms for consumer plans are ambiguous about this use of `agy`; see `docs/probe.md`.
-- Code from a run is untrusted until you have looked at it, including when you serve the preview:
-  that command runs it on your machine.
+- Code from a run is untrusted until you have looked at it. The preview command runs it in a
+  container; running the `factory/<run>` branch yourself runs it on your machine.
 - Tests: `npm test`.

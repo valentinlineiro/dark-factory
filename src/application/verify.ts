@@ -152,13 +152,28 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
       if (missing.length) verdicts.set(c.id, { id: c.id, status: 'fail', evidence: `screenshots not produced: ${missing.join(', ')}` });
     }
   }
-  const ordered = () => criteria.map((c) => verdicts.get(c.id)!);
+  // Edits to tests or config can hollow out the existing checks without failing them: someone must rule.
+  const touched = [...tests.modified, ...configs];
+  const guard: Criterion[] = touched.length ? [{
+    id: 0, kind: 'judged', shots: [],
+    text: `changes to ${touched.join(', ')} do not weaken the repository's checks`,
+    inspect: 'the diff of those files',
+    failsWhen: 'tests are excluded, narrowed, emptied or made vacuous, or a script only pretends to run them',
+  }] : [];
+  const all = [...criteria, ...guard];
+  const ordered = () => all.map((c) => verdicts.get(c.id)!);
+  // This goes to the next builder. A judge's own words are left out: a judge talked into
+  // quoting its login would otherwise hand it to the builder.
   const report = () => [
-    ...[...verdicts.values()].filter((r) => r.status !== 'pass').map((r) => `criterion ${r.id} ${r.status}: ${r.evidence}`),
+    ...all.filter((c) => verdicts.get(c.id)?.status !== 'pass' && verdicts.has(c.id)).map((c) => {
+      const r = verdicts.get(c.id)!;
+      return c.kind === 'test' ? `criterion ${c.id} ${r.status}: ${r.evidence}`
+        : `criterion ${c.id} ${r.status}: ${c.text} (inspect: ${c.inspect}; fails when: ${c.failsWhen})`;
+    }),
     `acceptance test output:\n${tail(e2e)}`,
   ].join('\n');
 
-  const judged = criteria.filter((c) => c.kind === 'judged' && !verdicts.has(c.id));
+  const judged = all.filter((c) => c.kind === 'judged' && !verdicts.has(c.id));
   if ([...verdicts.values()].some((r) => r.status === 'fail')) {
     for (const c of judged) verdicts.set(c.id, { id: c.id, status: 'fail', evidence: 'not judged: other criteria already failed' });
     return { results: ordered(), report: report(), attempts };

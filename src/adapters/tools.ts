@@ -10,8 +10,10 @@ export function toolCommand(tool: ToolName, model: string, prompt: string, image
   const write = access === 'write';
   switch (tool) {
     case 'claude':
-      return ['claude', '-p', prompt, '--model', model, '--dangerously-skip-permissions', '--strict-mcp-config',
-        ...(write ? [] : ['--tools', 'Read,Glob,Grep'])];
+      // Read roles run without skip-permissions: print mode then refuses reads outside the
+      // working folder, which keeps the login out of reach. --tools is variadic: keep it last.
+      return ['claude', '-p', prompt, '--model', model, '--strict-mcp-config',
+        ...(write ? ['--dangerously-skip-permissions'] : ['--tools', 'Read,Glob,Grep'])];
     case 'agy':
       return ['agy', '-p', prompt, '--model', model, ...(write ? ['--dangerously-skip-permissions'] : [])];
     case 'opencode':

@@ -8,5 +8,5 @@
   "serve": "npm start -- --host 0.0.0.0 --port 4200",
   "url": "http://localhost:4200",
   "testFiles": [".spec.ts", ".test.ts"],
-  "configFiles": ["package.json", "package-lock.json", "angular.json", "tsconfig*.json"]
+  "configFiles": ["package.json", "package-lock.json", "angular.json", "tsconfig*.json", "vitest.config.*", "vitest-base.config.*", "karma.conf.*", "test-setup.ts"]
 }

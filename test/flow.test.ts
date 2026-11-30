@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync, cpSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import type { ContainerRequest } from '../src/adapters/docker.ts';
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
 
-function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: boolean } = {}) {
+function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: boolean; badBaseline?: boolean; title?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'df-root-'));
   const real = new URL('..', import.meta.url).pathname;
   cpSync(join(real, 'prompts'), join(root, 'prompts'), { recursive: true });
@@ -32,19 +32,21 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
     limits: { builds: 3, agentRuns: over.agentRuns ?? 12, hours: 4, stepMinutes: 1 },
     roles: { definer: pick('claude', 'anthropic'), builder: pick('claude', 'anthropic'), judge: pick('opencode', 'openai') },
   };
+  const said: string[] = [];
   const deps: Deps = {
-    root, settings, remove: () => {}, say: () => {},
+    root, settings, remove: () => {}, say: (m) => { said.push(m); },
     home: () => ({ path: '/home-copy', dispose: () => {} }),
     async run(req) {
       calls.push(req);
       let stdout = '', code = 0;
+      if (over.badBaseline && req.argv.join(' ').includes('npm test')) code = 1;
       if (req.name.endsWith('-definer')) {
         const done = host(req, '/done');
         mkdirSync(join(done, 'tests'), { recursive: true });
         if (!existsSync(join(done, 'done.md'))) writeFileSync(join(done, 'done.md'), '1. works');
         writeFileSync(join(done, 'sketch.md'), 'sketch');
         writeFileSync(join(done, 'criteria.json'), '[{"id":1,"kind":"test","text":"works","testTitle":"works"}]');
-        writeFileSync(join(done, 'tests/a.spec.ts'), 'test');
+        writeFileSync(join(done, 'tests/a.spec.ts'), `test('${over.title ?? 'works'}', () => {})`);
         stdout = '{"status":"defined"}';
       } else if (req.name.endsWith('-builder')) {
         const work = host(req, '/src');
@@ -67,7 +69,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   };
   const logged = (dir: string) => readFileSync(join(dir, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const branches = () => git(repo, 'branch', '--list', 'factory/*');
-  return { root, repo, deps, calls, logged, branches };
+  return { root, repo, deps, calls, logged, branches, said };
 }
 const create = (s: ReturnType<typeof setup>) => createRun(s.deps, s.repo, 'make it work', 'app');
 
@@ -144,4 +146,30 @@ test('shouldRefuseVerdictWhenThereIsNoPreview', async () => {
   const s = setup();
   const dir = await create(s);
   assert.throws(() => verdict(s.deps, dir, 'yes'), /preview/);
+});
+
+test('shouldLeaveNoRunToContinueWhenTheBaselineFails', async () => {
+  const s = setup({ badBaseline: true });
+  await assert.rejects(create(s), /npm test failed/);
+  const [id] = readdirSync(join(s.root, 'runs'));
+  assert.equal(existsSync(join(s.root, 'runs', id, 'state.json')), false);
+  assert.equal(s.calls.some((c) => c.name.endsWith('-definer')), false);
+});
+
+test('shouldServeThePreviewInAContainerNotOnTheHost', async () => {
+  const s = setup();
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  const message = s.said.find((m) => m.startsWith('Preview ready'))!;
+  assert.match(message, /docker run --rm -it -p 127\.0\.0\.1:1:1 /);
+  assert.match(message, /dark-factory:latest bash -c 'serve'/);
+  assert.doesNotMatch(message, /worktree add|&& serve/);
+});
+
+test('shouldRejectDoneWhenACriterionNamesATestThatDoesNotExist', async () => {
+  const s = setup({ title: 'another title' });
+  const dir = await create(s);
+  assert.equal(loadState(dir).phase, 'escalated');
+  assert.match(loadState(dir).escalation!.question, /no test titled "works"/);
 });

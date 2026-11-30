@@ -9,10 +9,6 @@
       { "tool": "claude", "model": "claude-sonnet-5-5", "vendor": "anthropic" },
       { "tool": "agy", "model": "gemini-4-neon-high", "vendor": "google" }
     ],
-    "judge": [
-      { "tool": "opencode", "model": "github-copilot/gpt-6.2-sol", "vendor": "openai" },
-      { "tool": "agy", "model": "gemini-4-neon-medium", "vendor": "google" },
-      { "tool": "claude", "model": "claude-opus-5-5", "vendor": "anthropic" }
-    ]
+    "judge": []
   }
 }
