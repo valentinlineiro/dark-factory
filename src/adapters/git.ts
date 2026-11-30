@@ -1,5 +1,6 @@
 // Host-side git. Only ever on repositories no container can write to.
 import { execFileSync } from 'node:child_process';
+import type { Change } from '../domain/ship.ts';
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 50_000_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -42,4 +43,17 @@ export function diff(bare: string, from: string, to: string): string {
 
 export function changedPaths(bare: string, from: string, to: string): string[] {
   return git(bare, 'diff', '--name-only', '-z', from, to).split('\0').filter(Boolean);
+}
+
+export function changes(bare: string, from: string, to: string): Change[] {
+  const diffZ = (format: string) => git(bare, 'diff', format, '-z', '--no-renames', '--no-textconv', from, to).split('\0');
+  const binary = new Set(diffZ('--numstat').filter((l) => l.startsWith('-\t-\t')).map((l) => l.slice(4)));
+  const raw = diffZ('--raw'); // pairs: ":oldmode newmode oldsha newsha status", path
+  const found: Change[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const [, mode, , , status] = raw[i].split(' ');
+    const path = raw[i + 1];
+    found.push({ path, added: status === 'A', binary: binary.has(path), special: mode === '120000' || mode === '160000' });
+  }
+  return found;
 }
