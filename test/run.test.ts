@@ -112,3 +112,90 @@ test('shouldCountABuildAsFailedWhenTheBuilderProducedNothing', () => {
   assert.equal(s.builds, 3);
   assert.equal(s.escalation?.kind, 'builds');
 });
+
+const shipping = (threshold: number | null = 80): RunState =>
+  step(step(newRun('r1', 'goal', '/repo', 'abc', limits, threshold), { type: 'defined' }), { type: 'approved' });
+const attacking = () => verified(built(shipping()), 'pass', 'pass');
+const attacked = (s: RunState, over: Partial<{ proven: string | null; protected: string[]; confidence: number | null; attacked: boolean; notes: string }> = {}) =>
+  step(s, { type: 'attacked', proven: null, protected: [], confidence: 90, attacked: true, notes: 'unchecked: audio', ...over });
+const asked = () => attacked(attacking(), { confidence: 50 });
+
+test('shouldAttackInsteadOfPreviewWhenTheProjectShips', () => {
+  assert.equal(attacking().phase, 'attacking');
+  assert.equal(verified(built(shipping(null)), 'pass').phase, 'preview');
+});
+
+test('shouldSendAProvenDefectBackToTheBuilder', () => {
+  const s = attacked(attacking(), { proven: 'defect report', confidence: null });
+  assert.equal(s.phase, 'building');
+  assert.equal(s.note, 'defect report');
+  let spent = shipping();
+  for (const c of ['c1', 'c2', 'c3']) spent = attacked(verified(built(spent, c), 'pass'), { proven: 'defect' });
+  assert.equal(spent.escalation?.kind, 'builds');
+});
+
+test('shouldShipWhenConfidenceReachesTheThreshold', () => {
+  const s = attacked(attacking(), { confidence: 80 });
+  assert.equal(s.phase, 'shipping');
+  assert.equal(s.decidedBy, 'factory');
+  assert.equal(s.confidence, 80);
+  assert.equal(attacked(attacking(), { confidence: 79 }).escalation?.kind, 'confidence');
+  assert.equal(attacked(attacking(), { confidence: null }).escalation?.kind, 'confidence');
+});
+
+test('shouldAskWhenProtectedFilesChangedWhateverTheConfidence', () => {
+  assert.equal(attacked(attacking(), { confidence: 100, protected: ['package.json'] }).escalation?.kind, 'protected');
+});
+
+test('shouldAskWhenNoAttackTestRan', () => {
+  assert.equal(attacked(attacking(), { confidence: 100, attacked: false }).escalation?.kind, 'confidence');
+});
+
+test('shouldPutTheReasonsInTheQuestion', () => {
+  const stuck = verified(built(shipping()), 'pass', 'unsure');
+  const ruled = step(stuck, { type: 'answered', text: 'ok', rulings: { 2: 'pass' } });
+  assert.equal(ruled.phase, 'attacking');
+  const q = attacked(ruled, { confidence: 55, protected: ['.github/ci.yml'] }).escalation!.question;
+  for (const part of ['55', '80', '.github/ci.yml', 'unchecked: audio']) assert.ok(q.includes(part), part);
+  let s = building();
+  for (const c of ['c1', 'c2', 'c3'])
+    s = step(built(s, c), { type: 'verified', results: [{ id: 1, status: 'fail', evidence: 'the score is hidden' }], report: 'r' });
+  assert.match(s.escalation!.question, /the score is hidden/);
+  assert.doesNotMatch(s.note!, /the score is hidden/);
+});
+
+test('shouldLetTheUserShipAnywayOnlyFromAShipDecision', () => {
+  for (const stuck of [asked(), attacked(attacking(), { protected: ['x'] }),
+    step(attacked(attacking()), { type: 'shipFailed', reason: 'main moved' })]) {
+    const s = step(stuck, { type: 'forceShip' });
+    assert.equal(s.phase, 'shipping');
+    assert.equal(s.decidedBy, 'user');
+  }
+  assert.throws(() => step(failThreeTimes(), { type: 'forceShip' }), InvalidTransition);
+});
+
+test('shouldRebuildWhenTheUserAnswersAShipDecision', () => {
+  let s = shipping();
+  for (const c of ['c1', 'c2']) s = verified(built(s, c), 'fail');
+  const stuck = attacked(verified(built(s, 'c3'), 'pass'), { confidence: 10 });
+  const again = step(stuck, { type: 'answered', text: 'cover page two' });
+  assert.equal(again.phase, 'building');
+  assert.equal(again.buildAllowance, 4);
+  const failed = step(attacked(attacking()), { type: 'shipFailed', reason: 'rejected' });
+  assert.throws(() => step(failed, { type: 'answered', text: 'x' }), InvalidTransition);
+});
+
+test('shouldResumeAttackingWhenNoAttackerWasAvailable', () => {
+  const s = step(attacking(), { type: 'noTool', role: 'attacker', reason: 'quota' });
+  assert.equal(step(s, { type: 'answered', text: 'back' }).phase, 'attacking');
+});
+
+test('shouldFinishAsShippedOrReverted', () => {
+  const pushed = step(attacked(attacking()), { type: 'pushing', commit: 'sq' });
+  assert.equal(pushed.pushed, 'sq');
+  const done = step(pushed, { type: 'shipped' });
+  assert.equal(done.phase, 'shipped');
+  assert.equal(step(pushed, { type: 'rolledBack', reason: 'smoke' }).phase, 'reverted');
+  assert.equal(step(done, { type: 'rolledBack', reason: 'asked' }).phase, 'reverted');
+  assert.equal(step(pushed, { type: 'shipFailed', reason: 'unknown' }).escalation?.stuck, 'ship');
+});

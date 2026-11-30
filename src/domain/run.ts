@@ -1,14 +1,15 @@
 // What happens next in a run. Pure: no files, containers or agents.
 
-export type Role = 'definer' | 'builder' | 'judge';
-export type Phase = 'defining' | 'awaiting-approval' | 'building' | 'verifying' | 'preview' | 'escalated';
+export type Role = 'definer' | 'builder' | 'judge' | 'attacker';
+export type Phase = 'defining' | 'awaiting-approval' | 'building' | 'verifying' | 'preview' | 'escalated'
+  | 'attacking' | 'shipping' | 'shipped' | 'reverted';
 export type Status = 'pass' | 'fail' | 'unsure';
 
 export interface Limits { builds: number; agentRuns: number; hours: number }
 export interface CriterionResult { id: number; status: Status; evidence: string; ruledByUser?: boolean }
 export interface Escalation {
-  stuck: Role;
-  kind: 'question' | 'blocked' | 'builds' | 'unsure' | 'limit' | 'no-tool';
+  stuck: Role | 'ship';
+  kind: 'question' | 'blocked' | 'builds' | 'unsure' | 'limit' | 'no-tool' | 'protected' | 'confidence' | 'ship';
   question: string;
   progress: string;
 }
@@ -19,6 +20,10 @@ export interface RunState {
   commit: string | null; builderVendor: string | null; results: CriterionResult[];
   note: string | null; // failure report or user's answer, for the next agent run
   escalation: Escalation | null;
+  threshold: number | null; // null: this project does not ship
+  confidence: number | null;
+  pushed: string | null; // the commit sent to the remote, recorded before pushing
+  decidedBy: 'factory' | 'user' | null;
 }
 export type Event =
   | { type: 'defined' }
@@ -30,19 +35,27 @@ export type Event =
   | { type: 'verified'; results: CriterionResult[]; report: string }
   | { type: 'noTool'; role: Role; reason: string }
   | { type: 'limit'; role: Role; reason: string }
-  | { type: 'answered'; text: string; addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'> };
+  | { type: 'answered'; text: string; addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'> }
+  | { type: 'attacked'; proven: string | null; protected: string[]; confidence: number | null; attacked: boolean; notes: string }
+  | { type: 'forceShip' }
+  | { type: 'pushing'; commit: string }
+  | { type: 'shipped' }
+  | { type: 'shipFailed'; reason: string }
+  | { type: 'rolledBack'; reason: string };
 
 export class InvalidTransition extends Error {}
 
 const HOUR = 3_600_000;
-const phaseOf: Record<Role, Phase> = { definer: 'defining', builder: 'building', judge: 'verifying' };
+const phaseOf: Record<Role, Phase> = { definer: 'defining', builder: 'building', judge: 'verifying', attacker: 'attacking' };
 
-export function newRun(id: string, goal: string, repo: string, baseCommit: string, limits: Limits): RunState {
+export function newRun(id: string, goal: string, repo: string, baseCommit: string, limits: Limits,
+  threshold: number | null = null): RunState {
   return {
     id, goal, repo, baseCommit, phase: 'defining',
     builds: 0, buildAllowance: limits.builds, agentRuns: 0, maxAgentRuns: limits.agentRuns,
     activeMs: 0, maxMs: limits.hours * HOUR,
     commit: null, builderVendor: null, results: [], note: null, escalation: null,
+    threshold, confidence: null, pushed: null, decidedBy: null,
   };
 }
 
@@ -56,7 +69,10 @@ export function limitReached(state: RunState): string | null {
   return null;
 }
 
-function escalate(state: RunState, stuck: Role, kind: Escalation['kind'], question: string): RunState {
+const findings = (results: CriterionResult[]) =>
+  results.filter((r) => r.status !== 'pass').map((r) => `criterion ${r.id} ${r.status}: ${r.evidence}`);
+
+function escalate(state: RunState, stuck: Escalation['stuck'], kind: Escalation['kind'], question: string): RunState {
   const progress = `${state.builds} build(s), ${state.agentRuns} agent run(s)` +
     (state.commit ? `, last commit ${state.commit}` : '');
   return { ...state, phase: 'escalated', escalation: { stuck, kind, question, progress } };
@@ -65,20 +81,43 @@ function escalate(state: RunState, stuck: Role, kind: Escalation['kind'], questi
 function afterFailure(state: RunState, report: string): RunState {
   const next = { ...state, note: report };
   if (next.builds < next.buildAllowance) return { ...next, phase: 'building', escalation: null };
-  return escalate(next, 'builder', 'builds', `${next.builds} builds failed. Last report:\n${report}`);
+  // The judge's words are for the user only: they are not part of the note the builder gets.
+  const found = findings(next.results);
+  return escalate(next, 'builder', 'builds', `${next.builds} builds failed. Last report:\n${report}` +
+    (found.length ? `\n\nWhat the checks found:\n${found.join('\n')}` : ''));
 }
 
 function judged(state: RunState, results: CriterionResult[], report: string): RunState {
   const next = { ...state, results };
   if (results.some((r) => r.status === 'fail')) return afterFailure(next, report);
   const unsure = results.filter((r) => r.status === 'unsure');
-  if (results.length > 0 && unsure.length === 0) return { ...next, phase: 'preview', escalation: null, note: null };
+  if (results.length > 0 && unsure.length === 0)
+    return { ...next, phase: next.threshold === null ? 'preview' : 'attacking', escalation: null, note: null };
   const list = unsure.map((r) => `criterion ${r.id}: ${r.evidence}`).join('\n') || 'nothing was checked';
   return escalate({ ...next, note: report }, 'judge', 'unsure', `Pass or fail?\n${list}`);
 }
 
+function decide(state: RunState, event: Event & { type: 'attacked' }): RunState {
+  const next = { ...state, confidence: event.confidence };
+  if (event.proven !== null) return afterFailure(next, event.proven);
+  const enough = event.confidence !== null && event.confidence >= next.threshold!;
+  if (event.protected.length === 0 && event.attacked && enough)
+    return { ...next, phase: 'shipping', decidedBy: 'factory', escalation: null, note: null };
+  const question = [
+    `Ship this? Confidence: ${event.confidence ?? 'none'} (threshold ${next.threshold}).`,
+    ...(event.protected.length ? [`Protected files changed: ${event.protected.join(', ')}`] : []),
+    ...(event.attacked ? [] : ['No attack test ran, so the change has not been attacked.']),
+    event.notes,
+    ...findings(next.results),
+  ].filter(Boolean).join('\n');
+  return escalate(next, 'attacker', event.protected.length ? 'protected' : 'confidence', question);
+}
+
+const SHIP_DECISIONS: Escalation['kind'][] = ['protected', 'confidence', 'ship'];
+
 function answered(state: RunState, event: Event & { type: 'answered' }): RunState {
   const { stuck, kind } = state.escalation!;
+  if (stuck === 'ship') throw new InvalidTransition('shipping stopped: only `factory ship` can resume it');
   const note = [state.note, `The user says: ${event.text}`].filter(Boolean).join('\n\n');
   const resumed: RunState = { ...state, note, phase: phaseOf[stuck], escalation: null };
 
@@ -94,6 +133,8 @@ function answered(state: RunState, event: Event & { type: 'answered' }): RunStat
     return judged(resumed, results, note);
   }
   if (kind === 'builds') return { ...resumed, buildAllowance: state.buildAllowance + 1 };
+  if (kind === 'protected' || kind === 'confidence')
+    return { ...resumed, phase: 'building', buildAllowance: Math.max(state.buildAllowance, state.builds + 1) };
   if (kind === 'limit') {
     const raised = {
       ...resumed,
@@ -117,7 +158,8 @@ export function step(state: RunState, event: Event): RunState {
       require('awaiting-approval');
       return { ...state, phase: 'building', note: null };
     case 'redefine':
-      require('awaiting-approval', 'building', 'verifying', 'escalated');
+      require('awaiting-approval', 'building', 'verifying', 'attacking', 'escalated');
+      if (state.pushed) throw new InvalidTransition('this run has already pushed');
       return { ...state, phase: 'defining', note: event.note, results: [], escalation: null };
     case 'asked':
       require(phaseOf[event.role]);
@@ -126,7 +168,7 @@ export function step(state: RunState, event: Event): RunState {
       require('building');
       return {
         ...state, phase: 'verifying', builds: state.builds + 1,
-        commit: event.commit, builderVendor: event.vendor, results: [], note: null,
+        commit: event.commit, builderVendor: event.vendor, results: [], note: null, confidence: null,
       };
     case 'buildFailed':
       require('building');
@@ -143,5 +185,24 @@ export function step(state: RunState, event: Event): RunState {
     case 'answered':
       require('escalated');
       return answered(state, event);
+    case 'attacked':
+      require('attacking');
+      return decide(state, event);
+    case 'forceShip':
+      require('escalated');
+      if (!SHIP_DECISIONS.includes(state.escalation!.kind)) throw new InvalidTransition('nothing here is waiting to ship');
+      return { ...state, phase: 'shipping', decidedBy: 'user', escalation: null };
+    case 'pushing':
+      require('shipping');
+      return { ...state, pushed: event.commit };
+    case 'shipped':
+      require('shipping');
+      return { ...state, phase: 'shipped' };
+    case 'shipFailed':
+      require('shipping', 'shipped');
+      return escalate(state, 'ship', 'ship', event.reason);
+    case 'rolledBack':
+      require('shipping', 'shipped');
+      return { ...state, phase: 'reverted', note: event.reason };
   }
 }
