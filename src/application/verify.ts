@@ -12,6 +12,8 @@ import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 export interface Project {
   install: string; checks: { cmd: string; countPattern?: string }[];
   serve: string; url: string; testFiles: string[]; configFiles: string[];
+  /** Present: the factory may merge and deploy. url is filled in when a run starts. */
+  ship?: { branch: string; workflow: string; threshold?: number; protected?: string[]; url?: string };
 }
 export interface VerifyDeps {
   run: RunContainer; remove: (name: string) => void; home: AgentDeps['home']; judgePicks: Pick[];

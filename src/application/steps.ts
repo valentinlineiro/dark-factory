@@ -1,5 +1,5 @@
 // The factory's commands. Each step saves state, so a killed factory resumes where it was.
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, join, resolve } from 'node:path';
 import { bareClone, cloneAt, fetchBundle, head } from '../adapters/git.ts';
@@ -8,13 +8,21 @@ import type { RunContainer } from '../adapters/docker.ts';
 import { InvalidOutput, parseBuilder, parseCriteria, parseDefiner } from '../domain/criteria.ts';
 import { charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
+import { attack } from './attack.ts';
+import { rollback, ship } from './ship.ts';
+import { appendRecord, type Line } from '../adapters/record.ts';
+import type { Remote } from '../adapters/github.ts';
 import { measureBaseline, verify, type Project, type VerifyDeps } from './verify.ts';
 
-export interface Settings { limits: Limits & { stepMinutes: number }; roles: Record<Role, Pick[]> }
+export interface Settings { limits: Limits & { stepMinutes: number; shipAgentRuns?: number }; roles: Record<Role, Pick[]> }
 export interface Deps {
   root: string; settings: Settings; run: RunContainer; remove: (name: string) => void;
   home: AgentDeps['home']; say: (message: string) => void;
+  remote: (dir: string, state: RunState) => Remote;
+  checkShip: (repo: string, branch: string, base: string) => string;
 }
+
+const SHIP_WAIT = { pollMs: 20_000, timeoutMs: 30 * 60_000 };
 
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -34,6 +42,10 @@ function apply(dir: string, state: RunState, event: Event): RunState {
     const { stuck, kind, progress, question } = next.escalation;
     writeFileSync(join(dir, 'escalation.md'),
       `# The factory needs you\n\nGoal: ${next.goal}\n\nStage: ${stuck} (${kind})\n\nProgress: ${progress}\n\n## Question\n\n${question}\n`);
+    if (kind === 'protected' || kind === 'confidence') appendFileSync(join(dir, 'escalation.md'),
+      `\nShip it anyway: factory ship ${next.id}\nSend it back: factory answer ${next.id} "…"\n`);
+    if (kind === 'ship') appendFileSync(join(dir, 'escalation.md'),
+      `\nTry again or keep watching: factory ship ${next.id}\n${next.pushed ? `Undo: factory rollback ${next.id}\n` : ''}`);
   } else rmSync(join(dir, 'escalation.md'), { force: true });
   return next;
 }
@@ -151,19 +163,59 @@ function preview(deps: Deps, dir: string, state: RunState): void {
   deps.say(`Preview ready. The commit is on branch ${branch}; nothing was pushed.\n` +
     `It is code no one has reviewed, so this runs it in a container. Then open ${url}\n\n` +
     `  docker run --rm -it -p 127.0.0.1:${port}:${port} -v ${quote(`${src}:/src`)} -w /src dark-factory:latest bash -c ${quote(serve)}\n\n` +
-    `Then: factory verdict ${state.id} yes|no`);
+    (state.phase === 'preview' ? `Then: factory verdict ${state.id} yes|no` : ''));
 }
 
-/** Works until there is a preview, a question, or done.md waiting for approval. */
+async function attacking(deps: Deps, dir: string, state: RunState): Promise<RunState> {
+  const limit = limitReached(state);
+  if (limit) return apply(dir, state, { type: 'limit', role: 'attacker', reason: limit });
+  const started = Date.now();
+  const settings = project(dir);
+  const outcome = await attack({ ...verifyDeps(deps), attackerPicks: deps.settings.roles.attacker },
+    dir, state, settings, settings.ship!.protected ?? []);
+  const after = charged(dir, state, 'attacker', outcome.attempts, Date.now() - started);
+  if ('noTool' in outcome) return apply(dir, after, gaveUp(after, 'attacker', outcome.noTool));
+  return apply(dir, after, outcome.event);
+}
+
+const shipping = (deps: Deps, dir: string, state: RunState): Promise<RunState> =>
+  ship(deps.remote(dir, state), state, (s, e) => apply(dir, s, e), SHIP_WAIT);
+
+function record(deps: Deps, dir: string, state: RunState, event: Line['event'], verdictValue: Line['verdict'] = null): void {
+  appendRecord(deps.root, {
+    run: state.id, project: basename(state.repo), goal: state.goal, event, confidence: state.confidence,
+    threshold: state.threshold, decidedBy: state.decidedBy, commit: state.pushed, verdict: verdictValue,
+  });
+}
+
+/** Works until there is a preview, a shipped change, a question, or done.md waiting for approval. */
 export async function drive(deps: Deps, dir: string): Promise<void> {
   let state = loadState(dir);
-  const steps = { defining: define, building: build, verifying: check } as const;
+  const steps = { defining: define, building: build, verifying: check, attacking, shipping } as const;
+  let worked = false;
   while (state.phase in steps) {
+    worked = true;
     deps.say(`${state.phase}… (build ${state.builds}, ${state.agentRuns} agent runs)`);
     state = await steps[state.phase as keyof typeof steps](deps, dir, state);
   }
+  const kind = state.escalation?.kind;
+  const shipDecision = kind === 'protected' || kind === 'confidence';
+  const unconfirmed = kind === 'ship' && state.pushed !== null;
+  if (worked && (state.phase === 'shipped' || state.phase === 'reverted' || shipDecision || unconfirmed)) record(deps, dir, state, 'decision');
+  if (worked && state.phase === 'reverted') record(deps, dir, state, 'rollback');
   if (state.phase === 'preview') preview(deps, dir, state);
-  else if (state.phase === 'escalated') deps.say(`${readFileSync(join(dir, 'escalation.md'), 'utf8')}\nAnswer with: factory answer ${state.id} "…"`);
+  else if (state.phase === 'shipped')
+    deps.say(`Shipped ${state.pushed}: deployed and the smoke test passed. Pull to update your checkout.\n` +
+      `Then: factory verdict ${state.id} yes|no\nUndo: factory rollback ${state.id}`);
+  else if (state.phase === 'reverted') deps.say(state.note!);
+  else if (state.phase === 'escalated') {
+    const hint = shipDecision || kind === 'ship' ? '' : `\nAnswer with: factory answer ${state.id} "…"`;
+    deps.say(`${readFileSync(join(dir, 'escalation.md'), 'utf8')}${hint}`);
+    // Something to try before deciding. The question above matters more than a branch name clash.
+    if (shipDecision) try { preview(deps, dir, state); } catch (error) {
+      deps.say(`No preview: ${(error as Error).message}`);
+    }
+  }
   else deps.say(`Read ${join(dir, 'done')}/done.md and sketch.md, edit done.md if needed, then: factory approve ${state.id}`);
 }
 
@@ -171,6 +223,13 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
   const source = resolve(repo);
   const settings: Project = JSON.parse(readFileSync(join(deps.root, 'projects', `${name ?? basename(source)}.json`), 'utf8'));
   const { commit, dirty } = head(source);
+  let threshold: number | null = null;
+  if (settings.ship) {
+    threshold = settings.ship.threshold ?? 80;
+    if (!(Number.isInteger(threshold) && threshold >= 0 && threshold <= 100))
+      throw new Error(`ship.threshold must be a whole number from 0 to 100, not ${threshold}`);
+    settings.ship.url = deps.checkShip(source, settings.ship.branch, commit);
+  }
   if (dirty) deps.say(`Note: ${source} has uncommitted changes. The run builds from ${commit.slice(0, 8)} without them.`);
   const id = `${new Date().toISOString().slice(0, 10)}-${randomBytes(3).toString('hex')}`;
   const dir = runDir(resolve(deps.root), id);
@@ -180,7 +239,9 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
   writeFileSync(join(dir, 'project.json'), JSON.stringify(settings, null, 2));
   deps.say(`Run ${id}: measuring the tests that pass today…`);
   await measureBaseline(verifyDeps(deps), dir, id, commit, settings);
-  saveState(dir, newRun(id, goal, source, commit, deps.settings.limits));
+  const limits = threshold === null ? deps.settings.limits
+    : { ...deps.settings.limits, agentRuns: deps.settings.limits.shipAgentRuns ?? 20 };
+  saveState(dir, newRun(id, goal, source, commit, limits, threshold));
   log(dir, { kind: 'created', goal, repo: source, commit, dirty });
   await drive(deps, dir);
   return dir;
@@ -211,9 +272,26 @@ export async function answer(deps: Deps, dir: string, text: string, options: Ans
   await drive(deps, dir);
 }
 
+/** The user ships what the factory would not, or resumes a ship that stopped. */
+export async function shipNow(deps: Deps, dir: string): Promise<void> {
+  apply(dir, loadState(dir), { type: 'forceShip' });
+  await drive(deps, dir);
+}
+
+export async function rollbackRun(deps: Deps, dir: string): Promise<void> {
+  const state = loadState(dir);
+  if (!state.pushed || !(state.phase === 'shipped' || state.escalation?.kind === 'ship'))
+    throw new Error(`there is nothing to roll back: the run is ${state.phase}`);
+  const next = await rollback(deps.remote(dir, state), state, (s, e) => apply(dir, s, e), SHIP_WAIT, 'you asked');
+  if (next.phase === 'reverted') record(deps, dir, next, 'rollback');
+  deps.say(next.phase === 'reverted' ? next.note! : readFileSync(join(dir, 'escalation.md'), 'utf8'));
+}
+
 export function verdict(deps: Deps, dir: string, value: 'yes' | 'no'): void {
   const state = loadState(dir);
-  if (state.phase !== 'preview') throw new Error(`there is no preview to judge: the run is ${state.phase}`);
+  if (!['preview', 'shipped', 'reverted'].includes(state.phase))
+    throw new Error(`there is no preview or shipped change to judge: the run is ${state.phase}`);
   log(dir, { kind: 'verdict', verdict: value });
+  if (state.threshold !== null) record(deps, dir, state, 'verdict', value);
   deps.say(`Recorded: ${value}`);
 }

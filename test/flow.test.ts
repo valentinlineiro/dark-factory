@@ -4,20 +4,27 @@ import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, read
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRun, approve, drive, answer, verdict, type Deps, type Settings } from '../src/application/steps.ts';
+import { createRun, approve, drive, answer, verdict, shipNow, rollbackRun, type Deps, type Settings } from '../src/application/steps.ts';
+import { readRecord, summary } from '../src/adapters/record.ts';
+import type { Remote } from '../src/adapters/github.ts';
 import { loadState } from '../src/adapters/store.ts';
 import type { ContainerRequest } from '../src/adapters/docker.ts';
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
 
-function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: boolean; badBaseline?: boolean; title?: string } = {}) {
+function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: boolean; badBaseline?: boolean; title?: string;
+  confidence?: number; unready?: boolean } = {}) {
+  const ships = over.confidence !== undefined;
+  const sent: string[] = [];
+  let attackerRuns = 0;
   const root = mkdtempSync(join(tmpdir(), 'df-root-'));
   const real = new URL('..', import.meta.url).pathname;
   cpSync(join(real, 'prompts'), join(root, 'prompts'), { recursive: true });
   mkdirSync(join(root, 'projects'));
   writeFileSync(join(root, 'projects/app.json'), JSON.stringify({
-    install: 'true', checks: [{ cmd: 'npm test' }], serve: 'serve', url: 'http://localhost:1', testFiles: ['.spec.ts'], configFiles: [] }));
+    install: 'true', checks: [{ cmd: 'npm test' }], serve: 'serve', url: 'http://localhost:1', testFiles: ['.spec.ts'], configFiles: [],
+    ...(ships ? { ship: { branch: 'main', workflow: 'deploy.yml' } } : {}) }));
   const repo = join(root, 'app');
   mkdirSync(repo);
   git(repo, 'init', '-q', '-b', 'main');
@@ -30,11 +37,22 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   const pick = (tool: 'claude' | 'opencode', vendor: string) => [{ tool, model: 'm', vendor }];
   const settings: Settings = {
     limits: { builds: 3, agentRuns: over.agentRuns ?? 12, hours: 4, stepMinutes: 1 },
-    roles: { definer: pick('claude', 'anthropic'), builder: pick('claude', 'anthropic'), judge: pick('opencode', 'openai') },
+    roles: { definer: pick('claude', 'anthropic'), builder: pick('claude', ships ? 'google' : 'anthropic'),
+      judge: pick('opencode', 'openai'), attacker: pick('claude', 'anthropic') },
   };
   const said: string[] = [];
   const deps: Deps = {
     root, settings, remove: () => {}, say: (m) => { said.push(m); },
+    checkShip: () => { if (over.unready) throw new Error('gh is not signed in'); return 'git@github.com:u/app.git'; },
+    remote: (): Remote => {
+      if (!ships) throw new Error('this project does not ship');
+      const base = git(repo, 'rev-parse', 'main');
+      return {
+        head: () => sent.at(-1) ?? base,
+        squash: () => 'squashed', revert: () => 'undone', reverts: () => false,
+        push: (commit) => { sent.push(commit); }, deploy: () => 'success',
+      };
+    },
     home: () => ({ path: '/home-copy', dispose: () => {} }),
     async run(req) {
       calls.push(req);
@@ -48,6 +66,10 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         writeFileSync(join(done, 'criteria.json'), '[{"id":1,"kind":"test","text":"works","testTitle":"works"}]');
         writeFileSync(join(done, 'tests/a.spec.ts'), `test('${over.title ?? 'works'}', () => {})`);
         stdout = '{"status":"defined"}';
+      } else if (req.name.endsWith('-attacker')) {
+        stdout = attackerRuns++ % 2 === 0
+          ? JSON.stringify({ tests: [{ file: 'x.spec.ts', title: 'later', code: "test('later', () => {})" }] })
+          : JSON.stringify({ confidence: over.confidence, unchecked: [], concerns: ['page two untried'] });
       } else if (req.name.endsWith('-builder')) {
         const work = host(req, '/src');
         appendFileSync(join(work, 'a.txt'), `build ${calls.length}\n`);
@@ -62,14 +84,14 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         const status = over.broken ? 'unexpected' : 'expected';
         for (const p of ['ipad', 'phone'])
           writeFileSync(join(host(req, '/results'), `report-${p}.json`),
-            JSON.stringify({ suites: [{ specs: [{ title: 'works', tests: [{ status }] }] }] }));
+            JSON.stringify({ suites: [{ specs: ['works', 'later'].map((title) => ({ title, tests: [{ status }] })) }] }));
       }
       return { code, stdout, stderr: '', ms: 1, timedOut: false };
     },
   };
   const logged = (dir: string) => readFileSync(join(dir, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const branches = () => git(repo, 'branch', '--list', 'factory/*');
-  return { root, repo, deps, calls, logged, branches, said };
+  return { root, repo, deps, calls, logged, branches, said, sent };
 }
 const create = (s: ReturnType<typeof setup>) => createRun(s.deps, s.repo, 'make it work', 'app');
 
@@ -172,4 +194,63 @@ test('shouldRejectDoneWhenACriterionNamesATestThatDoesNotExist', async () => {
   const dir = await create(s);
   assert.equal(loadState(dir).phase, 'escalated');
   assert.match(loadState(dir).escalation!.question, /no test titled "works"/);
+});
+
+async function run(s: ReturnType<typeof setup>) {
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  return dir;
+}
+
+test('shouldShipWithoutAskingWhenConfidenceIsHighEnough', async () => {
+  const s = setup({ confidence: 92 });
+  const dir = await create(s);
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+  assert.equal(loadState(dir).maxAgentRuns, 20);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'shipped');
+  assert.deepEqual(s.sent, ['squashed']);
+  const lines = readRecord(s.root);
+  assert.equal(lines.length, 1);
+  assert.deepEqual([lines[0].confidence, lines[0].threshold, lines[0].decidedBy, lines[0].commit], [92, 80, 'factory', 'squashed']);
+  verdict(s.deps, dir, 'no');
+  assert.equal(summary(readRecord(s.root))['90-100'].no, 1);
+});
+
+test('shouldAskWithReasonsWhenConfidenceIsLow', async () => {
+  const s = setup({ confidence: 40 });
+  const dir = await run(s);
+  assert.equal(loadState(dir).escalation?.kind, 'confidence');
+  assert.deepEqual(s.sent, []);
+  const asked = readFileSync(join(dir, 'escalation.md'), 'utf8');
+  assert.match(asked, /40[\s\S]*page two untried/);
+  assert.ok(asked.includes(`factory ship ${loadState(dir).id}`));
+  assert.ok(s.said.some((m) => m.includes('docker run')), 'the change can be tried before deciding');
+});
+
+test('shouldRecordAnOverrideAsTheUsersDecision', async () => {
+  const s = setup({ confidence: 40 });
+  const dir = await run(s);
+  await shipNow(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'shipped');
+  assert.equal(readRecord(s.root).at(-1)!.decidedBy, 'user');
+  await rollbackRun(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'reverted');
+  assert.deepEqual(s.sent, ['squashed', 'undone']);
+  assert.equal(summary(readRecord(s.root))['0-49'].rolledBack, 1);
+});
+
+test('shouldRefuseANewRunWhenTheShipPreconditionsFail', async () => {
+  const s = setup({ confidence: 90, unready: true });
+  await assert.rejects(create(s), /gh is not signed in/);
+  assert.equal(existsSync(join(s.root, 'runs')), false);
+});
+
+test('shouldCountSilenceAsUnknownNotYes', () => {
+  const line = { at: '', run: 'a', project: 'p', goal: 'g', event: 'decision' as const, confidence: 85, threshold: 80,
+    decidedBy: 'factory' as const, commit: 'c', verdict: null };
+  const bands = summary([line, { ...line, run: 'b', commit: null }]);
+  assert.deepEqual(bands['80-89'], { yes: 0, no: 0, rolledBack: 0, unknown: 1 });
 });

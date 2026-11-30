@@ -48,6 +48,7 @@ function keep(dir: string, build: number, proven: Result[]): void {
   let id = Math.max(...criteria.map((c) => c.id));
   for (const test of proven) {
     writeFileSync(join(dir, 'frozen/tests', `attack-${build}-${test.file}`), test.code);
+    if (criteria.some((c) => c.testTitle === test.title)) continue; // kept before a restart
     criteria.push({ id: ++id, kind: 'test', text: `Attack test: ${test.title}`, testTitle: test.title });
   }
   writeFileSync(path, JSON.stringify(criteria, null, 2));

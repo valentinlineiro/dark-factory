@@ -15,8 +15,18 @@ export interface Remote {
   deploy(commit: string): Deploy;
 }
 
-const run = (file: string, args: string[], cwd?: string) =>
-  execFileSync(file, args, { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const run = (file: string, args: string[], cwd?: string) => execFileSync(file, args,
+  { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
+
+/** What must hold before a run that may ship: returns where it would push. */
+export function checkShip(repo: string, branch: string, base: string): string {
+  try { run('gh', ['auth', 'status']); } catch { throw new Error('gh is not signed in: run `gh auth login`'); }
+  const url = run('git', ['remote', 'get-url', 'origin'], repo);
+  if (!/github\.com[:/]/.test(url)) throw new Error(`${repo}: origin is not on GitHub`);
+  if (run('git', ['ls-remote', url, `refs/heads/${branch}`]).split('\t')[0] !== base)
+    throw new Error(`${repo}: HEAD is not what origin's ${branch} has. Pull or push first.`);
+  return url;
+}
 
 export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh'): Remote {
   const git = (...args: string[]) => run('git', args, hostGit);
