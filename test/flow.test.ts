@@ -14,7 +14,10 @@ const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
 
 function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: boolean; badBaseline?: boolean; title?: string;
-  confidence?: number; unready?: boolean } = {}) {
+  confidence?: number; unready?: boolean;
+  /** What the reviewer of the tests finds, one entry per review; 'garbled' is an unusable answer. */
+  reviews?: (string[] | 'garbled')[]; passesToday?: boolean } = {}) {
+  let reviews = 0;
   const ships = over.confidence !== undefined;
   const sent: string[] = [];
   let attackerRuns = 0;
@@ -66,6 +69,9 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         writeFileSync(join(done, 'criteria.json'), '[{"id":1,"kind":"test","text":"works","testTitle":"works"}]');
         writeFileSync(join(done, 'tests/a.spec.ts'), `test('${over.title ?? 'works'}', () => {})`);
         stdout = '{"status":"defined"}';
+      } else if (req.name.endsWith('-judge') && req.workdir === '/view') {
+        const found = over.reviews?.[Math.min(reviews++, over.reviews.length - 1)] ?? [];
+        stdout = found === 'garbled' ? 'no idea' : JSON.stringify({ defects: found });
       } else if (req.name.endsWith('-attacker')) {
         stdout = attackerRuns++ % 2 === 0
           ? JSON.stringify({ tests: [{ file: 'x.spec.ts', title: 'later', code: "test('later', () => {})" }] })
@@ -81,7 +87,8 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         if (crashes-- > 0) throw new Error('factory killed');
         git(host(req, '/work'), 'bundle', 'create', join(host(req, '/out'), 'commit.bundle'), 'HEAD');
       } else if (req.name.endsWith('-e2e')) {
-        const status = over.broken ? 'unexpected' : 'expected';
+        const rehearsal = host(req, '/results').includes('rehearsal'); // today's code lacks the new behaviour
+        const status = (rehearsal ? !over.passesToday : over.broken) ? 'unexpected' : 'expected';
         for (const p of ['ipad', 'phone'])
           writeFileSync(join(host(req, '/results'), `report-${p}.json`),
             JSON.stringify({ suites: [{ specs: ['works', 'later'].map((title) => ({ title, tests: [{ status }] })) }] }));
@@ -149,9 +156,9 @@ test('shouldResumeWithTheSameCountsWhenKilledBetweenSteps', async () => {
   await assert.rejects(drive(s.deps, dir), /killed/);
   const before = loadState(dir);
   assert.equal(before.phase, 'verifying');
-  assert.deepEqual([before.builds, before.agentRuns], [1, 2]);
+  assert.deepEqual([before.builds, before.agentRuns], [1, 3]); // definer, test review, builder
   await drive(s.deps, dir);
-  assert.deepEqual([loadState(dir).builds, loadState(dir).agentRuns, loadState(dir).phase], [1, 2, 'preview']);
+  assert.deepEqual([loadState(dir).builds, loadState(dir).agentRuns, loadState(dir).phase], [1, 3, 'preview']);
 });
 
 test('shouldEscalateWhenTheRunLimitIsReachedAndContinueWhenItIsRaised', async () => {
@@ -194,6 +201,42 @@ test('shouldRejectDoneWhenACriterionNamesATestThatDoesNotExist', async () => {
   const dir = await create(s);
   assert.equal(loadState(dir).phase, 'escalated');
   assert.match(loadState(dir).escalation!.question, /no test titled "works"/);
+});
+
+const prompts = (s: ReturnType<typeof setup>, role: string) =>
+  s.calls.filter((c) => c.name.endsWith(`-${role}`)).map((c) => c.argv.join(' '));
+
+test('shouldSendTheTestsBackToTheDefinerWhenTheRehearsalFindsFaults', async () => {
+  const s = setup({ reviews: [['shot x shows no pressed key'], []] });
+  const dir = await create(s);
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+  assert.equal(prompts(s, 'definer').length, 2);
+  assert.match(prompts(s, 'definer')[1], /shot x shows no pressed key/);
+  assert.match(readFileSync(join(dir, 'rehearsal.md'), 'utf8'), /1 of 1 tests fail/);
+});
+
+test('shouldStopSendingBackAfterTwiceAndShowTheFaultsAtApproval', async () => {
+  const s = setup({ reviews: [['waits for a removed element']] });
+  const dir = await create(s);
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+  assert.equal(prompts(s, 'definer').length, 3);
+  assert.match(s.said.at(-1)!, /waits for a removed element/);
+});
+
+test('shouldSendBackTestsThatAllPassOnTodaysCode', async () => {
+  const s = setup({ passesToday: true });
+  const dir = await create(s);
+  assert.match(prompts(s, 'definer')[1], /every test already passes/);
+  assert.match(s.said.at(-1)!, /Passing already: criteria 1/);
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+});
+
+test('shouldSayTheTestsWereNotCheckedWhenNoReviewerCanRun', async () => {
+  const s = setup({ reviews: ['garbled'] });
+  const dir = await create(s);
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+  assert.equal(prompts(s, 'definer').length, 1);
+  assert.match(s.said.at(-1)!, /not checked/);
 });
 
 async function run(s: ReturnType<typeof setup>) {

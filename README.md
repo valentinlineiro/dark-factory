@@ -32,6 +32,10 @@ Each target repository needs `projects/<folder name>.json` (see `projects/piano-
 
 `npm link` makes these available as `factory`. Everything about a run is in `runs/<id>/`.
 
+Before asking you to approve, the factory runs the new tests on today's code and has the judge check
+them and their screenshots. Faulty tests go back to the definer, twice at most; what is left is shown
+to you with the number of tests that already pass.
+
 ## Shipping by confidence
 
 Add to `projects/<name>.json`:
@@ -42,7 +46,8 @@ Add to `projects/<name>.json`:
 the change. A failure the judge calls real goes back to the builder. Otherwise the attacker gives a
 confidence, and at the threshold or above the factory pushes one commit to the branch, waits for the
 deploy workflow (its job named `deploy` must succeed, so auto-deploy has to be on), and reverts if it fails. Workflows, dependencies, Cloudflare settings, migrations,
-score files, new binaries, links, `.env*`, `.dev.vars*` and `.wrangler/` always come to you.
+score files, new binaries, links, `.env*`, `.dev.vars*`, `.wrangler/` and the project's `configFiles`
+always come to you. Edited tests do not: the judge rules on whether they weaken anything.
 
 **Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
 installs, tests or builds beside a deploy token lets any shipped change read it.

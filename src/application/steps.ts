@@ -9,6 +9,7 @@ import { InvalidOutput, parseBuilder, parseCriteria, parseDefiner } from '../dom
 import { charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 import { attack } from './attack.ts';
+import { rehearse } from './rehearse.ts';
 import { rollback, ship } from './ship.ts';
 import { appendRecord, type Line } from '../adapters/record.ts';
 import type { Remote } from '../adapters/github.ts';
@@ -23,6 +24,7 @@ export interface Deps {
 }
 
 const SHIP_WAIT = { pollMs: 20_000, timeoutMs: 30 * 60_000 };
+const SEND_BACKS = 2; // faulty tests go back to the definer this often, then to the user
 
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -114,7 +116,22 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
   rmSync(join(dir, 'done'), { recursive: true, force: true });
   cpSync(out, join(dir, 'done'), { recursive: true });
   writeFileSync(join(dir, 'done.sha'), sha(join(dir, 'done/done.md')));
-  return apply(dir, after, { type: 'defined' });
+  return rehearsed(deps, dir, after);
+}
+
+async function rehearsed(deps: Deps, dir: string, state: RunState): Promise<RunState> {
+  const started = Date.now();
+  const { summary, defects, attempts } = await rehearse(verifyDeps(deps), dir, state, project(dir), criteria(dir, 'done'));
+  const after = charged(dir, state, 'judge', attempts, Date.now() - started);
+  const faults = defects.map((d) => `- ${d}`).join('\n');
+  writeFileSync(join(dir, 'rehearsal.md'), `${summary}\n${faults ? `\nFaults found in the tests:\n${faults}\n` : ''}`);
+  const sentBack = readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"sentBack":true')).length;
+  const again = defects.length > 0 && sentBack < SEND_BACKS && limitReached(after) === null;
+  log(dir, { kind: 'rehearsal', summary, defects, sentBack: again });
+  const defined = apply(dir, after, { type: 'defined' });
+  if (!again) return defined;
+  return apply(dir, defined, { type: 'redefine', note: [state.note,
+    `Your tests were run on today's code and have these faults. Fix them:\n${faults}`].filter(Boolean).join('\n\n') });
 }
 
 async function workspaceHead(deps: Deps, dir: string, id: string): Promise<string> {
@@ -220,7 +237,11 @@ export async function drive(deps: Deps, dir: string): Promise<void> {
       deps.say(`No preview: ${(error as Error).message}`);
     }
   }
-  else deps.say(`Read ${join(dir, 'done')}/done.md and sketch.md, edit done.md if needed, then: factory approve ${state.id}`);
+  else {
+    const note = join(dir, 'rehearsal.md');
+    deps.say(`${existsSync(note) ? `${readFileSync(note, 'utf8')}\n` : ''}` +
+      `Read ${join(dir, 'done')}/done.md and sketch.md, edit done.md if needed, then: factory approve ${state.id}`);
+  }
 }
 
 export async function createRun(deps: Deps, repo: string, goal: string, name?: string): Promise<string> {

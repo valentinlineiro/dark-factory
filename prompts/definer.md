@@ -21,6 +21,8 @@ Rules:
 - Taking a screenshot is slow (it can take most of a second). Take timed shots at least 1.5 seconds
   before the state they must show ends (a note changes, an animation or demo finishes), and make that
   state last long enough in the score you load. Never wait for an element that may already be gone.
+- Before approval your tests run on today's code, and the screenshots are checked. Take each test's
+  screenshots before its first assertion about new behaviour, so they can be checked there.
 - Test behaviour a user can see, not implementation. A builder must not be able to pass with a fake.
 - The repository's own tests and build are checked anyway.
 - Never invent data the project forbids inventing; follow the repository's own rules.

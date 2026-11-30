@@ -63,6 +63,12 @@ export function extractJson(stdout: string): unknown {
   return found.value;
 }
 
+export function parseDefects(v: unknown): string[] {
+  const list = object(v).defects;
+  need(Array.isArray(list), 'expected a defects list');
+  return (list as unknown[]).filter(text) as string[];
+}
+
 export function parseDefiner(v: unknown): { status: 'defined' } | { status: 'asked'; question: string } {
   const o = object(v);
   if (o.status === 'defined') return { status: 'defined' };
