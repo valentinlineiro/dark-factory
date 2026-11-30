@@ -5,7 +5,7 @@ import { extractJson } from '../domain/criteria.ts';
 import type { Role } from '../domain/run.ts';
 
 export interface Pick { tool: ToolName; model: string; vendor: string }
-export interface Attempt { tool: ToolName; model: string; ms: number; error?: string }
+export interface Attempt { tool: ToolName; model: string; ms: number; error?: string; answer?: string } // answer: only when rejected
 export interface AgentDeps {
   run: RunContainer;
   home: (tool: ToolName) => { path: string; dispose: () => void };
@@ -50,6 +50,7 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
           return { ok: true, value: req.parse(extractJson(result.stdout)), vendor, attempts };
         } catch (e) {
           attempt.error = `unusable answer: ${(e as Error).message}`;
+          attempt.answer = result.stdout.slice(-100_000); // kept in the run log: without it a rejection cannot be explained
         }
       } else {
         const tail = (result.stdout + result.stderr).trim().slice(-300);

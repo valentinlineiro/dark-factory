@@ -75,3 +75,10 @@ test('shouldRunAttackerAndJudgeWithReadAccessOnly', async () => {
     assert.ok(!f.calls[0].argv.includes('--dangerously-skip-permissions'), role);
   }
 });
+
+test('shouldKeepTheRejectedAnswerWhenItCannotBeUsed', async () => {
+  const f = fake({ stdout: '{"status":"maybe"}' });
+  const r = await runRole({ ...f, picks: [claude] }, request);
+  assert.equal(r.attempts[0].answer, '{"status":"maybe"}');
+  assert.equal(r.attempts[1].answer, undefined);
+});
