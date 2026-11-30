@@ -1,0 +1,196 @@
+// The checks, run by the program. The builder defines, edits and runs none of them.
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ContainerRequest, ContainerResult, Mount, RunContainer } from '../adapters/docker.ts';
+import { changedPaths, diff, fetchCandidate, readFiles } from '../adapters/git.ts';
+import { hashTree, readOutput } from '../adapters/store.ts';
+import { parseJudgement, type Criterion } from '../domain/criteria.ts';
+import { changedFrozen, countTests, testTampering } from '../domain/guard.ts';
+import type { CriterionResult, RunState } from '../domain/run.ts';
+import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
+
+export interface Project {
+  install: string; checks: { cmd: string; countPattern?: string }[];
+  serve: string; url: string; testFiles: string[]; configFiles: string[];
+}
+export interface VerifyDeps {
+  run: RunContainer; remove: (name: string) => void; home: AgentDeps['home']; judgePicks: Pick[];
+  stepTimeoutMs?: number;
+}
+export type VerifyOutcome =
+  | { results: CriterionResult[]; report: string; attempts: Attempt[] }
+  | { noTool: string; attempts: Attempt[] };
+
+const factory = new URL('../../', import.meta.url).pathname;
+const viewports = ['ipad', 'phone'];
+const tail = (r: ContainerResult) => (r.stdout + '\n' + r.stderr).trim().slice(-4000);
+
+class Failed extends Error {}
+
+const fresh = (path: string) => { rmSync(path, { recursive: true, force: true }); mkdirSync(path, { recursive: true }); return path; };
+
+function container(deps: VerifyDeps, id: string, step: string, argv: string[], mounts: Mount[], extra: Partial<ContainerRequest> = {}) {
+  return deps.run({
+    name: `df-${id}-${step}`, argv, mounts, workdir: '/src', timeoutMs: deps.stepTimeoutMs ?? 1_800_000, ...extra,
+  });
+}
+
+/** Checks the bundle out into out/src inside a container, then installs and runs the project's checks. */
+async function build(deps: VerifyDeps, id: string, out: string, ref: string, project: Project) {
+  const src = join(out, 'src');
+  const mounts = [{ host: out, path: '/out', readOnly: false }];
+  const must = async (what: string, cmd: string[], m: Mount[], workdir: string) => {
+    const r = await container(deps, id, 'verify', cmd, m, { workdir });
+    if (r.code !== 0 || r.timedOut) throw new Failed(`${what} failed${r.timedOut ? ' (timed out)' : ''}:\n${tail(r)}`);
+    return r;
+  };
+  await must('checkout', ['bash', '-c', 'git clone -q /out/commit.bundle /out/src && git -C /out/src checkout -q "$1"', 'x', ref], mounts, '/out');
+  const inSrc = [{ host: src, path: '/src', readOnly: false }];
+  await must('install', ['bash', '-c', project.install], inSrc, '/src');
+  const counts: number[] = [];
+  let output = '';
+  for (const check of project.checks) {
+    const r = await must(check.cmd, ['bash', '-c', check.cmd], inSrc, '/src');
+    output += `$ ${check.cmd}\n${tail(r)}\n`;
+    if (!check.countPattern) continue;
+    try { counts.push(countTests(r.stdout + r.stderr, check.countPattern)); } catch (e) {
+      throw new Failed(`${check.cmd}: ${(e as Error).message}\n${tail(r)}`);
+    }
+  }
+  return { src, counts, output };
+}
+
+/** Test counts on the untouched commit, saved to baseline.json. */
+export async function measureBaseline(deps: VerifyDeps, dir: string, id: string, baseCommit: string, project: Project): Promise<number[]> {
+  const out = fresh(join(dir, 'out/baseline'));
+  // The bundle comes from the host-owned copy: nothing untrusted has touched it yet.
+  const { execFileSync } = await import('node:child_process');
+  execFileSync('git', ['-C', join(dir, 'host.git'), 'bundle', 'create', join(out, 'commit.bundle'), '--all'], { stdio: 'ignore' });
+  const { counts } = await build(deps, id, out, baseCommit, project);
+  writeFileSync(join(dir, 'baseline.json'), JSON.stringify(counts));
+  return counts;
+}
+
+function playwrightPassed(results: string, title: string): boolean {
+  return viewports.every((viewport) => {
+    const specs: { title: string; tests: { status: string }[] }[] = [];
+    const walk = (suite: any) => { specs.push(...(suite.specs ?? [])); (suite.suites ?? []).forEach(walk); };
+    try { walk(JSON.parse(readOutput(results, `report-${viewport}.json`))); } catch { return false; }
+    const matching = specs.filter((s) => s.title === title);
+    return matching.length > 0 && matching.every((s) => s.tests.length > 0 && s.tests.every((t) => t.status === 'expected'));
+  });
+}
+
+const shotExists = (results: string, viewport: string, name: string) => {
+  const path = join(results, 'shots', viewport, name);
+  return existsSync(path) && lstatSync(path).isFile();
+};
+
+export async function verify(deps: VerifyDeps, dir: string, state: RunState, project: Project, criteria: Criterion[]): Promise<VerifyOutcome> {
+  let attempts: Attempt[] = [];
+  const failAll = (report: string): VerifyOutcome => ({
+    results: criteria.map(({ id }) => ({ id, status: 'fail', evidence: report.slice(0, 300) })), report, attempts,
+  });
+
+  const frozen = JSON.parse(readFileSync(join(dir, 'frozen.json'), 'utf8'));
+  const changed = changedFrozen(frozen, hashTree(join(dir, 'frozen')));
+  if (changed.length) return failAll(`the frozen checks changed: ${changed.join(', ')}`);
+
+  const out = fresh(join(dir, 'out/verify'));
+  const bundled = await container(deps, state.id, 'verify',
+    ['git', '-c', 'safe.directory=*', 'bundle', 'create', '/out/commit.bundle', 'HEAD'],
+    [{ host: join(dir, 'work'), path: '/work', readOnly: true }, { host: out, path: '/out', readOnly: false }],
+    { workdir: '/work' });
+  if (bundled.code !== 0) return failAll(`could not read the builder's commit:\n${tail(bundled)}`);
+  const bare = join(dir, 'host.git');
+  const bundle = join(out, 'commit.bundle');
+  if (!existsSync(bundle) || !lstatSync(bundle).isFile()) return failAll('no bundle was produced');
+  const commit = fetchCandidate(bare, bundle);
+  if (commit !== state.commit) return failAll(`the workspace is at ${commit}, not the built commit ${state.commit}`);
+  cpSync(bundle, join(dir, 'candidate.bundle'));
+
+  const tests = testTampering(readFiles(bare, state.baseCommit, project.testFiles), readFiles(bare, commit, project.testFiles));
+  if (tests.violations.length) return failAll(`existing tests were weakened:\n${tests.violations.join('\n')}`);
+  const configs = changedPaths(bare, state.baseCommit, commit).filter((p) =>
+    project.configFiles.some((pattern) => new RegExp(`(^|/)${pattern.replaceAll('.', '\\.').replaceAll('*', '[^/]*')}$`).test(p)));
+
+  let built;
+  try { built = await build(deps, state.id, out, commit, project); } catch (e) {
+    if (e instanceof Failed) return failAll(e.message);
+    throw e;
+  }
+  const baseline: number[] = JSON.parse(readFileSync(join(dir, 'baseline.json'), 'utf8'));
+  const dropped = baseline.findIndex((n, i) => (built.counts[i] ?? 0) < n);
+  if (dropped !== -1) return failAll(`fewer tests ran than before: ${built.counts[dropped] ?? 0} < ${baseline[dropped]}\n${built.output}`);
+
+  // The app and the test runner share only a network: built code cannot reach the report.
+  const results = fresh(join(out, 'results'));
+  const app = `df-${state.id}-app`;
+  let e2e: ContainerResult;
+  try {
+    const started = await container(deps, state.id, 'app', ['bash', '-c', project.serve],
+      [{ host: built.src, path: '/src', readOnly: false }], { detach: true });
+    if (started.code !== 0) return failAll(`the app did not start:\n${tail(started)}`);
+    e2e = await container(deps, state.id, 'e2e', ['bash', '/factory/run-tests.sh'], [
+      { host: join(factory, 'image'), path: '/factory', readOnly: true },
+      { host: join(dir, 'frozen/tests'), path: '/checks', readOnly: true },
+      { host: results, path: '/results', readOnly: false },
+    ], { network: `container:${app}`, workdir: '/tmp', env: { BASE_URL: project.url } });
+  } finally {
+    deps.remove(app);
+  }
+  if (e2e.code !== 0 || e2e.timedOut) return failAll(`the acceptance tests could not run:\n${tail(e2e)}`);
+
+  const verdicts = new Map<number, CriterionResult>();
+  for (const c of criteria) {
+    if (c.kind === 'test') {
+      const ok = playwrightPassed(results, c.testTitle!);
+      verdicts.set(c.id, { id: c.id, status: ok ? 'pass' : 'fail',
+        evidence: ok ? `"${c.testTitle}" passed on ${viewports.join(' and ')}` : `"${c.testTitle}" did not pass on both screen sizes` });
+    } else {
+      const missing = viewports.flatMap((v) => c.shots!.filter((s) => !shotExists(results, v, s)).map((s) => `${v}/${s}`));
+      if (missing.length) verdicts.set(c.id, { id: c.id, status: 'fail', evidence: `screenshots not produced: ${missing.join(', ')}` });
+    }
+  }
+  const ordered = () => criteria.map((c) => verdicts.get(c.id)!);
+  const report = () => [
+    ...[...verdicts.values()].filter((r) => r.status !== 'pass').map((r) => `criterion ${r.id} ${r.status}: ${r.evidence}`),
+    `acceptance test output:\n${tail(e2e)}`,
+  ].join('\n');
+
+  const judged = criteria.filter((c) => c.kind === 'judged' && !verdicts.has(c.id));
+  if ([...verdicts.values()].some((r) => r.status === 'fail')) {
+    for (const c of judged) verdicts.set(c.id, { id: c.id, status: 'fail', evidence: 'not judged: other criteria already failed' });
+    return { results: ordered(), report: report(), attempts };
+  }
+  if (judged.length === 0) return { results: ordered(), report: report(), attempts };
+
+  const evidence = fresh(join(out, 'evidence'));
+  for (const file of ['done.md', 'sketch.md']) {
+    if (existsSync(join(dir, 'frozen', file))) cpSync(join(dir, 'frozen', file), join(evidence, file));
+  }
+  cpSync(join(results, 'shots'), join(evidence, 'shots'), { recursive: true, verbatimSymlinks: true });
+  writeFileSync(join(evidence, 'diff.patch'), diff(bare, state.baseCommit, commit));
+  writeFileSync(join(evidence, 'checks.txt'), `${built.output}\n${tail(e2e)}`);
+  writeFileSync(join(evidence, 'changed-tests-and-config.txt'), [...tests.modified, ...configs].join('\n') || 'none');
+  const images = judged.flatMap((c) => c.shots!.flatMap((s) => viewports.map((v) => `/evidence/shots/${v}/${s}`)));
+  const prompt = [
+    readFileSync(join(factory, 'prompts/judge.md'), 'utf8'),
+    `Goal: ${state.goal}`,
+    `Criteria:\n${JSON.stringify(judged, null, 2)}`,
+    `Evidence files: /evidence/done.md, /evidence/sketch.md, /evidence/diff.patch, /evidence/checks.txt, /evidence/changed-tests-and-config.txt`,
+    `Screenshots (open every one):\n${images.join('\n')}`,
+  ].join('\n\n');
+
+  const judge = await runRole({ run: deps.run, home: deps.home, picks: deps.judgePicks }, {
+    runId: state.id, role: 'judge', prompt, workdir: '/evidence',
+    mounts: [{ host: evidence, path: '/evidence', readOnly: true }], images,
+    timeoutMs: deps.stepTimeoutMs ?? 1_800_000, excludeVendor: state.builderVendor ?? undefined,
+    maxAttempts: state.maxAgentRuns - state.agentRuns,
+    parse: (v) => parseJudgement(v, judged),
+  });
+  attempts = judge.attempts;
+  if (!judge.ok) return { noTool: judge.reason, attempts };
+  for (const r of judge.value) verdicts.set(r.id, r);
+  return { results: ordered(), report: report(), attempts };
+}

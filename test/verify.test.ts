@@ -1,0 +1,127 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { verify, type Project, type VerifyDeps } from '../src/application/verify.ts';
+import { bareClone } from '../src/adapters/git.ts';
+import { hashTree } from '../src/adapters/store.ts';
+import { newRun } from '../src/domain/run.ts';
+import type { Criterion } from '../src/domain/criteria.ts';
+import type { ContainerRequest } from '../src/adapters/docker.ts';
+import type { Pick } from '../src/application/agent.ts';
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
+const project: Project = {
+  install: 'npm ci', checks: [{ cmd: 'npm test', countPattern: '(\\d+) passed' }],
+  serve: 'npm start', url: 'http://localhost:4200', testFiles: ['.spec.ts'], configFiles: ['package.json'],
+};
+const criteria: Criterion[] = [
+  { id: 1, kind: 'test', text: 'lights', testTitle: 'keys light' },
+  { id: 2, kind: 'judged', text: 'hands', inspect: 'fingers', failsWhen: 'blobs', shots: ['hands.png'] },
+];
+
+function setup(over: { count?: string; title?: string; shot?: boolean; picks?: Pick[] } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'df-'));
+  const source = join(dir, 'source'), work = join(dir, 'work');
+  mkdirSync(source);
+  git(source, 'init', '-q', '-b', 'main');
+  writeFileSync(join(source, 'a.spec.ts'), 'test');
+  git(source, 'add', '-A'); git(source, 'commit', '-qm', 'base');
+  const base = git(source, 'rev-parse', 'HEAD');
+  git(dir, 'clone', '-q', source, work);
+  writeFileSync(join(work, 'feature.ts'), 'x');
+  git(work, 'add', '-A'); git(work, 'commit', '-qm', 'feature');
+  bareClone(source, join(dir, 'host.git'));
+  mkdirSync(join(dir, 'frozen/tests'), { recursive: true });
+  writeFileSync(join(dir, 'frozen/done.md'), 'done');
+  writeFileSync(join(dir, 'frozen.json'), JSON.stringify(hashTree(join(dir, 'frozen'))));
+  writeFileSync(join(dir, 'baseline.json'), '[5]');
+
+  const calls: ContainerRequest[] = [];
+  const hostPath = (req: ContainerRequest, path: string) => req.mounts.find((m) => m.path === path)!.host;
+  const deps: VerifyDeps = {
+    remove: () => {},
+    home: () => ({ path: '/home-copy', dispose: () => {} }),
+    judgePicks: over.picks ?? [{ tool: 'opencode', model: 'm', vendor: 'openai' }],
+    async run(req) {
+      calls.push(req);
+      let stdout = '';
+      if (req.argv.includes('bundle')) git(work, 'bundle', 'create', join(hostPath(req, '/out'), 'commit.bundle'), 'HEAD');
+      if (req.argv.join(' ').includes('npm test')) stdout = `${over.count ?? '6'} passed`;
+      if (req.name.endsWith('-e2e')) {
+        const results = hostPath(req, '/results');
+        for (const p of ['ipad', 'phone']) {
+          writeFileSync(join(results, `report-${p}.json`), JSON.stringify({ suites: [{ suites: [{ specs: [
+            { title: over.title ?? 'keys light', tests: [{ projectName: p, status: 'expected' }] }] }] }] }));
+          mkdirSync(join(results, 'shots', p), { recursive: true });
+          if (over.shot !== false) writeFileSync(join(results, 'shots', p, 'hands.png'), 'png');
+        }
+      }
+      if (req.name.endsWith('-judge')) stdout = '{"results":[{"id":2,"status":"pass","evidence":"fingers clear"}]}';
+      return { code: 0, stdout, stderr: '', ms: 1, timedOut: false };
+    },
+  };
+  const state = { ...newRun('r1', 'goal', source, base, { builds: 3, agentRuns: 12, hours: 4 }),
+    phase: 'verifying' as const, commit: git(work, 'rev-parse', 'HEAD'), builderVendor: 'anthropic' };
+  const go = async () => {
+    const out = await verify(deps, dir, state, project, criteria);
+    assert.ok('results' in out || 'noTool' in out);
+    return out;
+  };
+  return { dir, calls, go };
+}
+const statuses = (o: Awaited<ReturnType<ReturnType<typeof setup>['go']>>) =>
+  'results' in o ? o.results.map((r) => r.status) : o.noTool;
+
+test('shouldPassWhenEveryCheckHolds', async () => {
+  const s = setup();
+  assert.deepEqual(statuses(await s.go()), ['pass', 'pass']);
+});
+
+test('shouldFailWithoutRunningTheAppWhenFrozenFilesChanged', async () => {
+  const s = setup();
+  writeFileSync(join(s.dir, 'frozen/done.md'), 'easier');
+  assert.deepEqual(statuses(await s.go()), ['fail', 'fail']);
+  assert.equal(s.calls.length, 0);
+});
+
+test('shouldFailWhenTheExecutedTestCountDrops', async () => {
+  const s = setup({ count: '4' });
+  assert.deepEqual(statuses(await s.go()), ['fail', 'fail']);
+  assert.equal(s.calls.some((c) => c.name.endsWith('-e2e')), false);
+});
+
+test('shouldFailACriterionWhenItsTestTitleNeverRan', async () => {
+  const s = setup({ title: 'something else' });
+  assert.deepEqual(statuses(await s.go()), ['fail', 'fail']);
+  assert.equal(s.calls.some((c) => c.name.endsWith('-judge')), false);
+});
+
+test('shouldFailACriterionWhenItsScreenshotIsMissing', async () => {
+  assert.deepEqual(statuses(await setup({ shot: false }).go()), ['pass', 'fail']);
+});
+
+test('shouldGiveVerificationContainersNoLogin', async () => {
+  const s = setup();
+  await s.go();
+  for (const c of s.calls.filter((c) => !c.name.endsWith('-judge')))
+    assert.equal(c.mounts.some((m) => m.path === '/home/agent'), false, c.name);
+  const judge = s.calls.find((c) => c.name.endsWith('-judge'))!;
+  assert.ok(judge.mounts.filter((m) => m.path !== '/home/agent').every((m) => m.readOnly));
+});
+
+test('shouldKeepTheRunnersFilesOutOfTheAppContainer', async () => {
+  const s = setup();
+  await s.go();
+  const app = s.calls.find((c) => c.name.endsWith('-app'))!, e2e = s.calls.find((c) => c.name.endsWith('-e2e'))!;
+  assert.equal(e2e.network, `container:${app.name}`);
+  assert.equal(app.mounts.some((m) => m.path === '/results' || m.path === '/checks'), false);
+});
+
+test('shouldReportNoToolWhenOnlyTheBuildersVendorIsAvailable', async () => {
+  const s = setup({ picks: [{ tool: 'claude', model: 'm', vendor: 'anthropic' }] });
+  assert.match(String(statuses(await s.go())), /anthropic/);
+});
