@@ -13,4 +13,6 @@ ENV NODE_PATH=/usr/local/lib/node_modules
 COPY bin/claude bin/agy bin/opencode /usr/local/bin/
 RUN mkdir -p /home/agent && chmod 777 /home/agent
 ENV HOME=/home/agent
+ENV GIT_AUTHOR_NAME=dark-factory GIT_AUTHOR_EMAIL=factory@localhost
+ENV GIT_COMMITTER_NAME=dark-factory GIT_COMMITTER_EMAIL=factory@localhost
 USER 1000:1000

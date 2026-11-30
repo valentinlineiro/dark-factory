@@ -177,6 +177,7 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   const prompt = [
     readFileSync(join(factory, 'prompts/judge.md'), 'utf8'),
     `Goal: ${state.goal}`,
+    ...(state.note ? [`Note from the user and the previous check:\n${state.note}`] : []),
     `Criteria:\n${JSON.stringify(judged, null, 2)}`,
     `Evidence files: /evidence/done.md, /evidence/sketch.md, /evidence/diff.patch, /evidence/checks.txt, /evidence/changed-tests-and-config.txt`,
     `Screenshots (open every one):\n${images.join('\n')}`,
