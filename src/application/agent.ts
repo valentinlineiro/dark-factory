@@ -1,0 +1,63 @@
+// One role's run, falling over to the next tool when one fails.
+import type { RunContainer, Mount } from '../adapters/docker.ts';
+import { toolCommand, type ToolName } from '../adapters/tools.ts';
+import { extractJson } from '../domain/criteria.ts';
+import type { Role } from '../domain/run.ts';
+
+export interface Pick { tool: ToolName; model: string; vendor: string }
+export interface Attempt { tool: ToolName; model: string; ms: number; error?: string }
+export interface AgentDeps {
+  run: RunContainer;
+  home: (tool: ToolName) => { path: string; dispose: () => void };
+  picks: Pick[];
+}
+export interface RoleRequest<T> {
+  runId: string; role: Role; prompt: string; workdir: string; mounts: Mount[]; images: string[];
+  timeoutMs: number; excludeVendor?: string; maxAttempts?: number; parse: (v: unknown) => T;
+}
+export type RoleResult<T> =
+  | { ok: true; value: T; vendor: string; attempts: Attempt[] }
+  | { ok: false; reason: string; attempts: Attempt[] };
+
+// Retrying the same tool will not help with these.
+const UNAVAILABLE = /not logged in|authentication (required|failed)|model unavailable|quota|rate.?limit|usage limit/i;
+
+export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<RoleResult<T>> {
+  const attempts: Attempt[] = [];
+  const max = req.maxAttempts ?? Infinity;
+  const picks = deps.picks.filter((p) => p.vendor !== req.excludeVendor);
+  let reason = picks.length ? 'no attempts allowed' : `no tool for the ${req.role} outside vendor ${req.excludeVendor}`;
+
+  for (const { tool, model, vendor } of picks) {
+    for (let tries = 0; tries < 2 && attempts.length < max; tries++) {
+      const home = deps.home(tool);
+      let result;
+      try {
+        result = await deps.run({
+          name: `df-${req.runId}-${req.role}`,
+          argv: toolCommand(tool, model, req.prompt, req.images, req.role === 'judge' ? 'read' : 'write'),
+          mounts: [...req.mounts, { host: home.path, path: '/home/agent', readOnly: false }],
+          workdir: req.workdir,
+          timeoutMs: req.timeoutMs,
+        });
+      } finally {
+        home.dispose();
+      }
+      const attempt: Attempt = { tool, model, ms: result.ms };
+      attempts.push(attempt);
+      if (result.code === 0 && !result.timedOut) {
+        try {
+          return { ok: true, value: req.parse(extractJson(result.stdout)), vendor, attempts };
+        } catch (e) {
+          attempt.error = `unusable answer: ${(e as Error).message}`;
+        }
+      } else {
+        const tail = (result.stdout + result.stderr).trim().slice(-300);
+        attempt.error = result.timedOut ? 'timed out' : `exit ${result.code}: ${tail}`;
+      }
+      reason = `${tool} ${model}: ${attempt.error}`;
+      if (UNAVAILABLE.test(attempt.error)) break;
+    }
+  }
+  return { ok: false, reason, attempts };
+}

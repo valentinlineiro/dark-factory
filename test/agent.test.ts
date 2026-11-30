@@ -1,0 +1,62 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runRole, type Pick } from '../src/application/agent.ts';
+import type { ContainerRequest, ContainerResult } from '../src/adapters/docker.ts';
+import { parseBuilder } from '../src/domain/criteria.ts';
+
+const claude: Pick = { tool: 'claude', model: 'a', vendor: 'anthropic' };
+const opencode: Pick = { tool: 'opencode', model: 'b', vendor: 'openai' };
+const ok = '{"status":"built"}';
+
+function fake(...replies: Partial<ContainerResult>[]) {
+  const calls: ContainerRequest[] = [];
+  const run = async (req: ContainerRequest): Promise<ContainerResult> => {
+    calls.push(req);
+    return { code: 0, stdout: ok, stderr: '', ms: 5, timedOut: false, ...replies[calls.length - 1] };
+  };
+  return { calls, run, home: () => ({ path: '/home-copy', dispose: () => {} }) };
+}
+const request = { runId: 'r1', role: 'builder' as const, prompt: 'p', workdir: '/work', mounts: [], images: [], timeoutMs: 10, parse: parseBuilder };
+
+test('shouldRetryOnceThenUseTheNextToolWhenAToolCrashes', async () => {
+  const f = fake({ code: 1, stdout: 'boom' }, { stdout: 'no json' });
+  const r = await runRole({ ...f, picks: [claude, opencode] }, request);
+  assert.ok(r.ok);
+  assert.equal(r.vendor, 'openai');
+  assert.deepEqual(r.attempts.map((a) => a.tool), ['claude', 'claude', 'opencode']);
+});
+
+test('shouldSkipTheRetryWhenOutOfQuota', async () => {
+  const f = fake({ code: 1, stdout: 'Not logged in · Please run /login' });
+  const r = await runRole({ ...f, picks: [claude, opencode] }, request);
+  assert.deepEqual(r.attempts.map((a) => a.tool), ['claude', 'opencode']);
+});
+
+test('shouldFailWhenEveryToolFails', async () => {
+  const f = fake(...Array(4).fill({ timedOut: true, code: 137 }));
+  const r = await runRole({ ...f, picks: [claude, opencode] }, request);
+  assert.equal(r.ok, false);
+  assert.equal(r.attempts.length, 4);
+});
+
+test('shouldNeverPickTheBuildersVendorWhenJudging', async () => {
+  const f = fake();
+  const r = await runRole({ ...f, picks: [claude, opencode] }, { ...request, excludeVendor: 'anthropic' });
+  assert.ok(r.ok);
+  assert.equal(r.vendor, 'openai');
+  const none = await runRole({ ...f, picks: [claude] }, { ...request, excludeVendor: 'anthropic' });
+  assert.equal(none.ok, false);
+  assert.equal(none.attempts.length, 0);
+});
+
+test('shouldStopStartingAttemptsWhenTheRunBudgetIsSpent', async () => {
+  const f = fake(...Array(4).fill({ code: 1, stdout: 'boom' }));
+  const r = await runRole({ ...f, picks: [claude, opencode] }, { ...request, maxAttempts: 1 });
+  assert.equal(r.attempts.length, 1);
+});
+
+test('shouldMountTheThrowawayHomeOfTheToolItRuns', async () => {
+  const f = fake();
+  await runRole({ ...f, picks: [claude] }, request);
+  assert.deepEqual(f.calls[0].mounts, [{ host: '/home-copy', path: '/home/agent', readOnly: false }]);
+});

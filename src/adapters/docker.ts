@@ -1,0 +1,43 @@
+// Runs one command in a throwaway container. No shell anywhere on the way.
+import { spawn, execFileSync } from 'node:child_process';
+
+export interface Mount { host: string; path: string; readOnly: boolean }
+export interface ContainerRequest {
+  name: string; argv: string[]; mounts: Mount[]; workdir: string; timeoutMs: number; env?: Record<string, string>;
+}
+export interface ContainerResult { code: number; stdout: string; stderr: string; ms: number; timedOut: boolean }
+export type RunContainer = (req: ContainerRequest) => Promise<ContainerResult>;
+
+const IMAGE = 'dark-factory:latest';
+const MAX_OUTPUT = 10_000_000; // ponytail: keeps the tail only; stream to a file if a report ever needs more
+
+export function dockerArgs(req: ContainerRequest): string[] {
+  return [
+    'run', '--rm', '--init', '--name', req.name,
+    '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=2048',
+    ...req.mounts.flatMap((m) => ['-v', `${m.host}:${m.path}${m.readOnly ? ':ro' : ''}`]),
+    ...Object.entries(req.env ?? {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+    '-w', req.workdir, IMAGE, ...req.argv,
+  ];
+}
+
+const remove = (name: string) => {
+  try { execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' }); } catch { /* none there */ }
+};
+
+export const runContainer: RunContainer = (req) => {
+  remove(req.name); // left over from a killed factory
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const child = spawn('docker', dockerArgs(req), { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '', timedOut = false;
+    child.stdout.on('data', (d) => { stdout = (stdout + d).slice(-MAX_OUTPUT); });
+    child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-MAX_OUTPUT); });
+    const timer = setTimeout(() => { timedOut = true; remove(req.name); }, req.timeoutMs);
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, stdout, stderr, ms: Date.now() - started, timedOut });
+    });
+  });
+};
