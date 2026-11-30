@@ -18,6 +18,9 @@ Rules:
 - Every "test" criterion has a test with exactly that title.
 - Every "judged" criterion's shots are taken by a test: page.screenshot({ path: process.env.SHOTS + '/name.png' }).
   For movement, take timed bursts at the moments done.md names, and assert timing in tests.
+- Taking a screenshot is slow (it can take most of a second). Take timed shots at least 1.5 seconds
+  before the state they must show ends (a note changes, an animation or demo finishes), and make that
+  state last long enough in the score you load. Never wait for an element that may already be gone.
 - Test behaviour a user can see, not implementation. A builder must not be able to pass with a fake.
 - The repository's own tests and build are checked anyway.
 - Never invent data the project forbids inventing; follow the repository's own rules.
