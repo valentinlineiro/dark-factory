@@ -10,7 +10,7 @@ Design: `docs/superpowers/specs/`. Tool facts and subscription terms: `docs/prob
     scripts/build-image.sh          # again after an agent CLI updates
     scripts/login.sh claude         # in a real terminal
     scripts/login.sh agy            # quit once signed in
-    scripts/login.sh opencode       # choose GitHub Copilot
+    scripts/login.sh opencode       # your OpenCode account
     scripts/probe.sh <tool> <model>
 
 Which tool and model each role uses, and the limits: `settings/tools.json`. Only list a tool as judge
@@ -31,7 +31,7 @@ Each target repository needs `projects/<folder name>.json` (see `projects/piano-
 
 - Agent containers have open network access while holding that tool's login, so malicious code
   (for example an npm package the builder installs) could steal it. Revoke a factory login from
-  the provider's account page (Anthropic, Google, GitHub), then delete `logins/<tool>/`. Signing out
+  the provider's account page (Anthropic, Google, OpenCode), then delete `logins/<tool>/`. Signing out
   on your own machine does not touch the factory's login, and deleting the folder alone does not
   revoke it.
 - Google's terms for consumer plans are ambiguous about this use of `agy`; see `docs/probe.md`.
