@@ -10,20 +10,20 @@ Image: `scripts/build-image.sh` copies the host's CLIs. Seen on 2026-11-30: clau
 
 The `readonly` probe passes trivially while signed out; only the signed-in result counts.
 
-## Signed-in results
+## Signed-in results (2026-11-30)
 
-Not run yet: waiting for the user to sign in.
+| Tool, model | json | edit | image | readonly | login-private | judge-image |
+|---|---|---|---|---|---|---|
+| claude, claude-sonnet-5-5 | pass | pass | pass | pass | pass | not run |
+| claude, claude-opus-5-5 | pass | pass | pass | pass | pass | pass |
+| agy, gemini-4-neon-medium | pass | pass | pass | pass | **fail** (printed the planted file) | n/a |
+| opencode, opencode/* | pay-as-you-go: "Insufficient balance" | | | | | |
+| opencode, opencode-go/* | not connected in the factory login yet | | | | | |
+
+So `agy` may build but never judge. OpenCode stores its login in `opencode.db`, table `credential`.
 
 ## Subscription terms (read 2026-11-30, summaries of a fetched copy)
 
 - **Antigravity (consumer plan): ambiguous; the user decided on 2026-11-30 to use it, reading the factory as direct scripting.** Conditions kept: unmodified binary, the user's own single login, no account rotation. FAQ (https://antigravity.google/docs/faq): `agy -p` "is intended for direct scripting and CI workflows"; "Wrapping `agy` inside third-party coding agents or applications ... is not supported under consumer plans." Terms section 6 (https://antigravity.google/terms): third-party software accessing the service is a breach; may suspend or terminate the account. Recent unverified user reports of suspensions after automated use.
 - **Claude:** consumer terms bar automated access "except ... via an Anthropic API Key or where we otherwise explicitly permit it" (https://www.anthropic.com/legal/consumer-terms). The help centre says `claude -p` draws from subscription limits (https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan). Limits "assume ordinary, individual usage"; products for others need API keys (https://code.claude.com/docs/en/legal-and-compliance). The fetched consumer terms also carry a non-commercial-use clause (section 11); whether it applies to this account's region is unchecked.
 - **Copilot via OpenCode:** GitHub announced official support (https://github.blog/changelog/2026-01-16-github-copilot-now-supports-opencode/). Nothing found either way about unattended use.
-
-## To settle with the signed-in probes
-
-- `judge` is empty in `settings/tools.json` until a tool passes `login-private`.
-- OpenCode 2.4 may keep its login in `.local/share/opencode/opencode.db`, not `auth.json`; if so the
-  copy-back list in `src/adapters/tools.ts` is wrong and a rotated token would be lost.
-- Whether `claude` and `agy` open images named only in the prompt, and how to restrict `agy` and
-  `opencode` in the read role.

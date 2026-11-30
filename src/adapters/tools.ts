@@ -1,6 +1,7 @@
 // How each agent CLI is started, and what of its login survives a run.
 import { cpSync, lstatSync, mkdtempSync, mkdirSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 
 export type ToolName = 'claude' | 'agy' | 'opencode';
@@ -27,12 +28,38 @@ export function toolCommand(tool: ToolName, model: string, prompt: string, image
 const CREDENTIALS: Record<ToolName, string[]> = {
   claude: ['.claude/.credentials.json'],
   agy: ['.gemini/antigravity-cli/antigravity-oauth-token'],
-  opencode: ['.local/share/opencode/auth.json'],
+  opencode: [], // its login is a row in a database: see refreshOpencode
 };
 
-const regularFile = (path: string) => {
-  try { return lstatSync(path).isFile(); } catch { return false; }
-};
+const OPENCODE_DB = '.local/share/opencode/opencode.db';
+
+/** Copies refreshed token values back into rows that already exist. Nothing is added. */
+function refreshOpencode(from: string, to: string): void {
+  if (!safeFile(from, OPENCODE_DB) || !safeFile(to, OPENCODE_DB)) return;
+  let source: DatabaseSync | undefined, target: DatabaseSync | undefined;
+  try {
+    source = new DatabaseSync(join(from, OPENCODE_DB));
+    target = new DatabaseSync(join(to, OPENCODE_DB));
+    const update = target.prepare('update credential set value = ? where id = ?');
+    for (const row of source.prepare('select id, value from credential').all()) update.run(row.value, row.id);
+  } catch (error) {
+    console.warn(`factory: could not keep opencode's refreshed login: ${(error as Error).message}`);
+  } finally {
+    source?.close();
+    target?.close();
+  }
+}
+
+/** A regular file reached through real directories only: the whole chain is container-written. */
+function safeFile(base: string, relative: string): boolean {
+  const parts = relative.split('/');
+  try {
+    return parts.every((_, i) => {
+      const stat = lstatSync(join(base, ...parts.slice(0, i + 1)));
+      return i === parts.length - 1 ? stat.isFile() : stat.isDirectory();
+    });
+  } catch { return false; }
+}
 
 /** A copy of the tool's login for one run. */
 export function prepareHome(root: string, tool: ToolName): { path: string; dispose: () => void } {
@@ -43,16 +70,11 @@ export function prepareHome(root: string, tool: ToolName): { path: string; dispo
   return {
     path,
     dispose() {
+      if (tool === 'opencode') refreshOpencode(path, login);
       for (const file of CREDENTIALS[tool]) {
-        const from = join(path, file);
-        // The parent chain is container-written too: refuse any link on the way.
-        const parts = file.split('/');
-        const linked = parts.slice(0, -1).some((_, i) => {
-          try { return lstatSync(join(path, ...parts.slice(0, i + 1))).isSymbolicLink(); } catch { return true; }
-        });
-        if (linked || !regularFile(from)) continue;
+        if (!safeFile(path, file)) continue;
         mkdirSync(dirname(join(login, file)), { recursive: true });
-        copyFileSync(from, join(login, file));
+        copyFileSync(join(path, file), join(login, file));
       }
       rmSync(path, { recursive: true, force: true });
     },

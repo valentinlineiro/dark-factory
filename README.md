@@ -13,8 +13,8 @@ Design: `docs/superpowers/specs/`. Tool facts and subscription terms: `docs/prob
     scripts/login.sh opencode       # choose GitHub Copilot
     scripts/probe.sh <tool> <model>
 
-Which tool and model each role uses, and the limits: `settings/tools.json`. The judge list is empty
-until a tool passes every probe, including `login-private`; add it then.
+Which tool and model each role uses, and the limits: `settings/tools.json`. Only list a tool as judge
+once it passes every probe, including `login-private` and `judge-image`.
 Each target repository needs `projects/<folder name>.json` (see `projects/piano-coach.json`).
 
 ## Use

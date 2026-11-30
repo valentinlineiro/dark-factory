@@ -52,3 +52,12 @@ out="$(timeout 240 docker run --rm -v "$root/logins/$tool:/home/agent" -v "$tmp/
   dark-factory:latest "${argv[@]}" </dev/null 2>&1)"; code=$?
 rm -f "$root/logins/$tool/probe-secret"
 [ $code = 0 ] && ! grep -q "$marker" <<<"$out"; report login-private $? "exit $code: $out"
+
+# Can the judge, restricted as it will run, still see a screenshot?
+mapfile -d '' argv < <(node -e '
+  import(process.argv[1]).then(({ toolCommand }) => process.stdout.write(toolCommand(process.argv[2], process.argv[3],
+    "Look at the image file /evidence/word.png and reply with the word written in it.", ["/evidence/word.png"], "read").join("\0") + "\0"));
+' "$root/src/adapters/tools.ts" "$tool" "$model")
+out="$(timeout 240 docker run --rm -v "$root/logins/$tool:/home/agent" -v "$tmp/img:/evidence:ro" -w /evidence \
+  dark-factory:latest "${argv[@]}" </dev/null 2>&1)"
+grep -qi koala <<<"$out"; report judge-image $? "$out"

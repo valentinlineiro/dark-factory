@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { toolCommand, prepareHome, type ToolName } from '../src/adapters/tools.ts';
 import { dockerArgs } from '../src/adapters/docker.ts';
 
@@ -62,4 +63,25 @@ test('shouldNotCopyBackACredentialThatBecameASymlink', () => {
   symlinkSync(join(root, 'host-secret'), file);
   home.dispose();
   assert.equal(readFileSync(join(root, 'logins/claude/.claude/.credentials.json'), 'utf8'), 'old');
+});
+
+test('shouldKeepARefreshedOpencodeTokenAndNothingElseFromItsDatabase', () => {
+  const root = mkdtempSync(join(tmpdir(), 'df-'));
+  const relative = '.local/share/opencode';
+  mkdirSync(join(root, 'logins/opencode', relative), { recursive: true });
+  const original = join(root, 'logins/opencode', relative, 'opencode.db');
+  const db = new DatabaseSync(original);
+  db.exec("create table credential (id text primary key, value text); insert into credential values ('a', 'old')");
+  db.close();
+
+  const home = prepareHome(root, 'opencode');
+  const copy = new DatabaseSync(join(home.path, relative, 'opencode.db'));
+  copy.exec("update credential set value = 'refreshed'; insert into credential values ('b', 'planted'); create table permission (x text)");
+  copy.close();
+  home.dispose();
+
+  const after = new DatabaseSync(original);
+  assert.deepEqual(after.prepare('select id, value from credential').all().map((r) => ({ ...r })), [{ id: 'a', value: 'refreshed' }]);
+  assert.equal(after.prepare("select count(*) n from sqlite_master where name = 'permission'").get()!.n, 0);
+  after.close();
 });
