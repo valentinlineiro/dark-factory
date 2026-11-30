@@ -10,6 +10,8 @@ existing tests do not: longer content and later pages, other screen sizes, inter
 actions, empty and odd input, features that worked before the change. Write them like the files in
 /view/tests, and import only what those files export. Each test must pass on a correct build: assert
 behaviour the user would expect, not how the code happens to work.
+Each title you list must appear in that file as one plain quoted string: no template literals with
+variables and no titles built in a loop. To try several screen sizes, write one test that loops inside.
 
 Reply with only this JSON:
 {"tests":[{"file":"<name>.spec.ts","title":"<unique test title>","code":"<the whole file>"}]}
