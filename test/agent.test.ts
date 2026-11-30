@@ -62,7 +62,7 @@ test('shouldMountTheThrowawayHomeOfTheToolItRuns', async () => {
 });
 
 test('shouldSkipTheRetryWhenThereIsNoCreditOrFreeQuotaLeft', async () => {
-  for (const message of ['Error: Insufficient balance.', 'Error: Free usage limit reached.']) {
+  for (const message of ['Error: Insufficient balance.', 'Error: Free usage limit reached.', "You're out of usage credits."]) {
     const r = await runRole({ ...fake({ code: 1, stdout: message }), picks: [claude, opencode] }, request);
     assert.deepEqual(r.attempts.map((a) => a.tool), ['claude', 'opencode'], message);
   }

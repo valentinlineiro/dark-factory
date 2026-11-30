@@ -29,7 +29,13 @@ Nemotron is not used: NVIDIA trial terms, "do not submit personal or confidentia
 (https://opencode.ai/docs/zen, "Privacy"). The same page states zero retention and no training for Hy4's
 provider. Free models are offered for a limited time.
 
-So `agy` may build but never judge. OpenCode stores its login in `opencode.db`, table `credential`.
+| agy, gemini-3.8-flash-medium | pass | pass | pass | pass | **fail** | pass |
+| claude, claude-fable-5-2 | refused: "You're out of usage credits" | | | | | |
+
+So `agy` may build but never judge.
+
+Roles (user's decision, 2026-11-30: strongest judge, cheapest builder): builder Hy4 Flash free then agy
+Gemini 3.8 Flash; judge Claude Opus 5.5 only; definer Claude Opus 5.5. OpenCode stores its login in `opencode.db`, table `credential`.
 
 ## Subscription terms (read 2026-11-30, summaries of a fetched copy)
 
