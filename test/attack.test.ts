@@ -14,7 +14,7 @@ import type { ContainerRequest } from '../src/adapters/docker.ts';
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim();
-const project: Project = { install: 'true', checks: [], serve: 'serve', url: 'http://localhost:1', testFiles: ['.spec.ts'], configFiles: [] };
+const project: Project = { install: 'true', checks: [], serve: 'serve', url: 'http://localhost:1', testFiles: ['.spec.ts'], configFiles: ['tsconfig*.json'] };
 const code = (title: string) => `test('${title}', async () => {})`;
 
 interface Over {
@@ -162,8 +162,12 @@ test('shouldStillAttackWhenProtectedFilesChanged', async () => {
   const e = await setup({ file: 'package.json' }).event();
   assert.deepEqual(e.protected, ['package.json']);
   assert.equal(e.attacked, true);
-  assert.equal((await setup({ guard: true }).event()).protected.length, 1);
   assert.deepEqual((await setup().event(['feature.*'])).protected, ['feature.ts']);
+});
+
+test('shouldLetTheJudgesPassCountForEditedTestsButNotForChangedConfig', async () => {
+  assert.deepEqual((await setup({ guard: true }).event()).protected, []);
+  assert.deepEqual((await setup({ file: 'tsconfig.app.json' }).event()).protected, ['tsconfig.app.json']);
 });
 
 test('shouldExcludeTheBuildersVendorFromAttacking', async () => {

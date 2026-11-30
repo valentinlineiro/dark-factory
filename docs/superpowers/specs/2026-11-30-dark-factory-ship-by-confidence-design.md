@@ -102,7 +102,10 @@ These always go to the user, whatever the confidence. The program decides from t
 - `migrations/**`
 - score and document files (`*.pdf`, `*.mxl`, `*.musicxml`, `*.xml`) and other new binary files
 - anything the project adds to the list
-- any change that made stage 1 ask for a ruling on weakened tests or config
+- the project's own list of config files its checks depend on
+
+Edited tests are not protected: the judge rules on whether they weaken anything (user's decision,
+after the first shipping run, where added tests alone sent the change to the user).
 
 The attack still runs first, so the user gets its findings and number.
 

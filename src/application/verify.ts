@@ -25,6 +25,9 @@ export type VerifyOutcome =
 
 const factory = new URL('../../', import.meta.url).pathname;
 export const viewports = ['ipad', 'phone'];
+/** Files the project says its checks depend on. */
+export const isConfig = (path: string, project: Project) => project.configFiles.some((pattern) =>
+  new RegExp(`(^|/)${pattern.replaceAll('.', '\\.').replaceAll('*', '[^/]*')}$`).test(path));
 const tail = (r: ContainerResult) => (r.stdout + '\n' + r.stderr).trim().slice(-4000);
 
 class Failed extends Error {}
@@ -145,8 +148,7 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
 
   const tests = testTampering(readFiles(bare, state.baseCommit, project.testFiles), readFiles(bare, commit, project.testFiles));
   if (tests.violations.length) return failAll(`existing tests were weakened:\n${tests.violations.join('\n')}`);
-  const configs = changedPaths(bare, state.baseCommit, commit).filter((p) =>
-    project.configFiles.some((pattern) => new RegExp(`(^|/)${pattern.replaceAll('.', '\\.').replaceAll('*', '[^/]*')}$`).test(p)));
+  const configs = changedPaths(bare, state.baseCommit, commit).filter((p) => isConfig(p, project));
 
   let built;
   try { built = await build(deps, state.id, out, commit, project); } catch (e) {

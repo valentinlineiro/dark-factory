@@ -8,7 +8,7 @@ import { parseCriteria } from '../domain/criteria.ts';
 import type { Event, RunState } from '../domain/run.ts';
 import { parseAttack, parseConfidence, parseRulings, protectedChanges, type AttackTest, type Ruling } from '../domain/ship.ts';
 import { runRole, type Attempt, type Pick } from './agent.ts';
-import { statusesOf, viewports, withApp, type Project, type VerifyDeps } from './verify.ts';
+import { isConfig, statusesOf, viewports, withApp, type Project, type VerifyDeps } from './verify.ts';
 
 export type AttackDeps = VerifyDeps & { attackerPicks: Pick[] };
 type Attacked = Extract<Event, { type: 'attacked' }>;
@@ -60,10 +60,11 @@ function keep(dir: string, build: number, proven: Result[]): void {
 export async function attack(deps: AttackDeps, dir: string, state: RunState, project: Project, extraProtected: string[]): Promise<AttackOutcome> {
   const bare = join(dir, 'host.git');
   const changed = changes(bare, state.baseCommit, state.commit!);
-  const guarded = [
+  // Edited tests are the judge's call (criterion 0). Changed config always goes to the user.
+  const guarded = [...new Set([
     ...protectedChanges(changed, extraProtected),
-    ...(state.results.some((r) => r.id === 0) ? ['tests or configuration the checks depend on'] : []),
-  ];
+    ...changed.map((c) => c.path).filter((path) => isConfig(path, project)),
+  ])];
   const attempts: Attempt[] = [];
   const done = (over: Partial<Attacked>): AttackOutcome => ({
     attempts,
