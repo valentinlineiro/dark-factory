@@ -1,7 +1,9 @@
 // What a run is waiting for from the user. Pure.
 import type { RunState } from '../domain/run.ts';
 
-export type Need = 'approval' | 'answer' | 'ship' | 'test-fix' | 'stopped-ship' | 'verdict' | 'resume';
+import type { Need } from './sheet-types.ts';
+
+export type { Need };
 
 /** busy: a live process holds the run. entries: its log. */
 export function needOf(state: RunState, entries: { kind: string }[], busy: boolean): Need | null {

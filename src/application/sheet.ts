@@ -5,21 +5,11 @@ import { basename, join } from 'node:path';
 import { holder } from '../adapters/lock.ts';
 import { loadState, readOutput, runDir, UnsafePath } from '../adapters/store.ts';
 import { parseCriteria } from '../domain/criteria.ts';
-import type { RunState, Status } from '../domain/run.ts';
-import { needOf, type Need } from './inbox.ts';
+import type { RunState } from '../domain/run.ts';
+import { needOf } from './inbox.ts';
+import type { Row, Sheet } from './sheet-types.ts';
 
-export interface Row {
-  id: string; project: string; goal: string; need: Need | null; busy: boolean;
-  since: string; progress: string | null; aside: boolean; error?: string;
-}
-export interface Sheet extends Row {
-  version: string; phase: string; stopKind: string | null; question: string | null;
-  confidence: number | null; threshold: number | null; commit: string | null; pushed: string | null;
-  branch: string | null; done: string | null; sketch: string | null; rehearsal: string | null; diff: string | null;
-  criteria: { id: number; kind: string; text: string; status: Status | null; evidence: string | null }[];
-  attack: { notes: string; protected: string[]; confidence: number | null } | null;
-  shots: { viewport: string; name: string }[]; output: string | null; failed: string | null;
-}
+export type { Row, Sheet };
 
 const VIEWPORTS = ['ipad', 'phone'];
 const SHOTS = ['out', 'verify', 'results', 'shots'];

@@ -1,0 +1,138 @@
+@let s = sheet();
+<article class="sheet">
+  <div class="body">
+    <h1>{{ heading() }}</h1>
+    <p class="where">{{ s.project }} · run {{ s.id }}</p>
+    <p class="goal">{{ s.goal }}</p>
+
+    @if (s.failed) {
+      <section class="problem">
+        <h2>The last action ({{ s.failed }}) failed</h2>
+        <pre>{{ s.output }}</pre>
+      </section>
+    }
+
+    @switch (s.need) {
+      @case ('approval') {
+        <section><h2>Done means</h2><pre class="prose">{{ s.done ?? 'No done.md was written.' }}</pre></section>
+        <section><h2>Sketch</h2><pre>{{ s.sketch ?? 'No sketch was written.' }}</pre></section>
+      }
+      @case ('answer') {
+        <section><h2>Question</h2><pre class="prose">{{ s.question }}</pre></section>
+      }
+      @case ('stopped-ship') {
+        <section><h2>What happened</h2><pre class="prose">{{ s.question }}</pre></section>
+      }
+      @case ('test-fix') {
+        <section><h2>Proposed change</h2><pre>{{ s.diff ?? 'The change was not saved.' }}</pre></section>
+      }
+      @case ('resume') {
+        <section><h2>Where it was</h2><p>Stage: {{ s.phase }}. {{ s.progress ?? 'No progress was recorded.' }}</p></section>
+      }
+      @case ('verdict') {
+        <section><h2>How it ended</h2>
+          <p>{{ s.phase === 'shipped' ? 'Shipped ' + s.pushed + ' and deployed.' : s.phase === 'reverted' ? 'Rolled back: the old code is live.' : 'A preview, not shipped.' }}</p>
+        </section>
+      }
+    }
+
+    <section>
+      <h2>Criteria</h2>
+      <p class="tally">{{ tally() }}</p>
+      <ol class="criteria">
+        @for (c of s.criteria; track c.id) {
+          <li [value]="c.id">
+            <span>{{ c.text }}</span>
+            <strong [class]="c.status ?? 'none'">{{ c.status ? STATUS[c.status] : 'not checked' }}</strong>
+            @if (c.evidence) { <small>{{ c.evidence }}</small> }
+          </li>
+        }
+      </ol>
+    </section>
+
+    @if (s.need === 'ship' || s.need === 'verdict' || s.need === 'answer') {
+      <section>
+        <h2>This build</h2>
+        @if (s.shots.length) { <app-shots class="shots" [sheet]="s" /> } @else { <p>No screenshots.</p> }
+      </section>
+    }
+  </div>
+
+  <aside class="margin" aria-label="Notes and sign-off">
+    <div class="notes">
+      @switch (s.need) {
+        @case ('ship') {
+          <p>{{ confidence() }}</p>
+          @if (s.attack; as attack) {
+            <p>Attack notes</p><pre class="prose">{{ attack.notes }}</pre>
+            @if (attack.protected.length) { <p>Protected files changed: {{ attack.protected.join(', ') }}</p> }
+          } @else { <p>Not attacked.</p> }
+        }
+        @case ('approval') { <p>{{ s.rehearsal ? 'Rehearsal on today’s code' : 'The new tests were not rehearsed.' }}</p>
+          @if (s.rehearsal) { <pre class="prose">{{ s.rehearsal }}</pre> } }
+        @case ('test-fix') { <p>Why the test is suspected</p><pre class="prose">{{ s.question }}</pre> }
+        @default { @if (s.stopKind) { <p>Stopped: {{ s.stopKind }}</p> } @if (s.progress) { <p>{{ s.progress }}</p> } }
+      }
+    </div>
+
+    <div class="sign">
+      @if (s.need === 'answer') {
+        @for (c of s.stopKind === 'unsure' ? unsure() : []; track c.id) {
+          <fieldset>
+            <legend>Criterion {{ c.id }}</legend>
+            <label><input type="radio" [name]="'rule' + c.id" value="pass" (change)="rule(c.id, 'pass')"> pass</label>
+            <label><input type="radio" [name]="'rule' + c.id" value="fail" (change)="rule(c.id, 'fail')"> fail</label>
+          </fieldset>
+        }
+        @if (s.stopKind === 'limit') {
+          <label>More agent runs <input name="addRuns" type="number" min="1" [value]="addRuns()" (input)="addRuns.set(value($event))"></label>
+          <label>More hours <input name="addHours" type="number" min="1" [value]="addHours()" (input)="addHours.set(value($event))"></label>
+        }
+        <label>Your answer <textarea rows="4" [value]="text()" (input)="text.set(value($event))"></textarea></label>
+        <label><input type="checkbox" [checked]="redefine()" (change)="redefine.set(checked($event))"> Rewrite “done” with this answer</label>
+        <button type="button" class="primary" [disabled]="off() || !text().trim()" (click)="say()">Answer</button>
+      }
+      @if (writing()) {
+        <label>What is wrong <textarea rows="4" [value]="text()" (input)="text.set(value($event))"></textarea></label>
+        <button type="button" class="primary" [disabled]="off() || !text().trim()" (click)="say()">Send this back</button>
+        <button type="button" (click)="writing.set(false)">Cancel</button>
+      } @else {
+        @switch (s.need) {
+          @case ('approval') {
+            <button type="button" class="primary" [disabled]="off()" (click)="act('approve')">Approve and build</button>
+            <button type="button" [disabled]="off()" (click)="writing.set(true)">Send back</button>
+          }
+          @case ('ship') {
+            <button type="button" class="primary" [disabled]="off()" (click)="confirm('ship')">Ship</button>
+            <button type="button" [disabled]="off()" (click)="writing.set(true)">Send back</button>
+          }
+          @case ('test-fix') {
+            <button type="button" class="primary" [disabled]="off()" (click)="act('approve')">Use the fix</button>
+            <button type="button" [disabled]="off()" (click)="writing.set(true)">Build again</button>
+          }
+          @case ('stopped-ship') {
+            <button type="button" class="primary" [disabled]="off()" (click)="confirm('ship')">Try again</button>
+            @if (s.pushed) { <button type="button" [disabled]="off()" (click)="confirm('rollback')">Roll back</button> }
+          }
+          @case ('verdict') {
+            <button type="button" class="primary" [disabled]="off()" (click)="act('verdict', { verdict: 'yes' })">It worked</button>
+            <button type="button" [disabled]="off()" (click)="act('verdict', { verdict: 'no' })">It did not</button>
+            @if (s.pushed && s.phase === 'shipped') { <button type="button" [disabled]="off()" (click)="confirm('rollback')">Roll back</button> }
+          }
+          @case ('resume') {
+            <button type="button" class="primary" [disabled]="off()" (click)="act('resume')">Resume</button>
+          }
+        }
+      }
+      @if (!s.busy) {
+        <button type="button" class="quiet" [disabled]="off()" (click)="act('aside', { aside: !s.aside })">{{ s.aside ? 'Bring back' : 'Set aside' }}</button>
+      }
+      @if (refused()) { <p role="alert">{{ refused() }}</p> }
+      <p role="status">{{ sent() }}</p>
+    </div>
+  </aside>
+</article>
+
+@if (asking(); as ask) {
+  <app-confirm [what]="ask.what" [action]="ask.yes" (yes)="act(ask.action)" (no)="asking.set(null)" />
+}
