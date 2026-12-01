@@ -81,7 +81,7 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
   writeFileSync(join(view, 'diff.patch'), diff(bare, state.baseCommit, state.commit!));
 
   const ask = async <T>(role: 'attacker' | 'judge', prompt: string, parse: (v: unknown) => T) => {
-    const result = await runRole({ run: deps.run, home: deps.home, picks: role === 'judge' ? deps.judgePicks : deps.attackerPicks }, {
+    const result = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: role === 'judge' ? deps.judgePicks : deps.attackerPicks }, {
       runId: state.id, role, workdir: '/view', mounts: [{ host: view, path: '/view', readOnly: true }], images: [],
       prompt: [readFileSync(join(factory, 'prompts', role === 'judge' ? 'ruling.md' : 'attacker.md'), 'utf8'),
         `Goal: ${state.goal}`, prompt].join('\n\n'),

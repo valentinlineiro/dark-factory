@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync, cpSync, readdirSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync, cpSync, readdirSync, symlinkSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { proposalError, repeated, testsDiff } from '../src/application/suspect.ts';
-import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, type Deps, type Settings } from '../src/application/steps.ts';
+import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, reporter, type Deps, type Settings } from '../src/application/steps.ts';
 import { readRecord, summary } from '../src/adapters/record.ts';
 import type { Remote } from '../src/adapters/github.ts';
 import { hashTree, loadState } from '../src/adapters/store.ts';
@@ -513,4 +513,92 @@ test('shouldLeaveANoteOnDiskWhenAChangeWasRolledBack', async () => {
   const dir = await run(s);
   await rollbackRun(s.deps, dir);
   assert.match(readFileSync(join(dir, 'escalation.md'), 'utf8'), /Rolled back/);
+});
+
+const progress = (dir: string) => readFileSync(join(dir, 'progress.log'), 'utf8').trim().split('\n');
+
+test('shouldReportStagesAndCheckResultsToTerminalAndProgressLog', async () => {
+  const s = setup();
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  const lines = progress(dir);
+  for (const line of lines) { assert.match(line, /^\d\d:\d\d  \S/); assert.ok(s.said.includes(line), line); }
+  for (const expected of [/  verifying \(build 1, \d+ agent runs\)$/, /  builder started: claude m$/, /  builder finished \(0 min\)$/,
+    /  tests rehearsed: On today's code/, /  checks: 1 of 1 criteria pass$/])
+    assert.ok(lines.some((l) => expected.test(l)), `${expected}\n${lines.join('\n')}`);
+});
+
+test('shouldSayItIsStillWorkingWhenAStageRunsFiveMinutes', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const s = setup();
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  const run = s.deps.run;
+  s.deps.run = (req) => {
+    if (req.name.endsWith('-builder')) t.mock.timers.tick(10 * 60_000);
+    return run(req);
+  };
+  await drive(s.deps, dir);
+  const still = progress(dir).filter((l) => l.includes('still')).map((l) => l.slice(7));
+  assert.deepEqual(still, ['still building (5 min)', 'still building (10 min)']);
+  t.mock.timers.tick(60 * 60_000); // no stage is running: its timer is gone
+  assert.equal(progress(dir).filter((l) => l.includes('still')).length, 2);
+});
+
+test('shouldRemoveControlCharactersWhenALineCarriesThem', async () => {
+  const s = setup();
+  const dir = await create(s);
+  reporter(s.deps, dir)('red \u001b[31malert\r\nnext\u009b');
+  assert.equal(progress(dir).at(-1)!.slice(7), 'red  [31malert  next');
+});
+
+test('shouldKeepRunningWhenTheProgressLogCannotBeWritten', async () => {
+  const s = setup();
+  const dir = await create(s);
+  rmSync(join(dir, 'progress.log'), { force: true });
+  mkdirSync(join(dir, 'progress.log'));
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'preview');
+});
+
+function notified(over: Parameters<typeof setup>[0] = {}) {
+  const s = setup(over);
+  const popups: string[] = [];
+  s.deps.notify = (m) => { popups.push(m); };
+  return { ...s, popups };
+}
+
+test('shouldNotifyWithOnlyFixedWordsAndTheRunIdWhenARunStops', async () => {
+  for (const [over, ending] of [[{}, 'has a preview ready'], [{ broken: true }, 'needs your answer'], [{ confidence: 90 }, 'shipped']] as const) {
+    const s = notified(over);
+    const dir = await create(s);
+    const id = loadState(dir).id;
+    assert.deepEqual(s.popups, [`Run ${id} needs your approval`]);
+    await approve(s.deps, dir);
+    await drive(s.deps, dir);
+    assert.deepEqual(s.popups, [`Run ${id} needs your approval`, `Run ${id} ${ending}`]);
+    if (ending !== 'shipped') continue;
+    await rollbackRun(s.deps, dir);
+    assert.equal(s.popups.at(-1), `Run ${id} was rolled back`);
+  }
+});
+
+test('shouldNotifyWhenARunCrashes', async () => {
+  const s = notified({ crashVerifyOnce: true });
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await assert.rejects(drive(s.deps, dir), /killed/);
+  assert.equal(s.popups.at(-1), `Run ${loadState(dir).id} stopped with an error`);
+});
+
+test('shouldNotNotifyWhenThereWasNothingToDo', async () => {
+  const s = notified();
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  const before = s.popups.length;
+  await drive(s.deps, dir);
+  assert.equal(s.popups.length, before);
 });

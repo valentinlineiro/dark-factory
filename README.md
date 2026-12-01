@@ -32,6 +32,9 @@ Each target repository needs `projects/<folder name>.json` (see `projects/piano-
 
 `npm link` makes these available as `factory`. Everything about a run is in `runs/<id>/`.
 
+While it works, a run prints timed lines, also kept in `runs/<id>/progress.log` (`tail -f` it from
+another terminal). On WSL a Windows pop-up appears when it stops: it needs you, finished or crashed.
+
 Before asking you to approve, the factory runs the new tests on today's code and has the judge check
 them and their screenshots. Faulty tests go back to the definer, twice at most; what is left is shown
 to you with the number of tests that already pass.

@@ -97,3 +97,11 @@ test('shouldNotAddARejectionWhenTheToolItselfFailed', async () => {
   await runRole({ ...f, picks: [claude] }, request);
   assert.doesNotMatch(sentPrompt(f.calls[1]), /was rejected/);
 });
+
+test('shouldSayWhenAnAgentStartsAndWhyItFailed', async () => {
+  const f = fake({ code: 1, stdout: 'boom\nsecond line', ms: 120_000 });
+  const lines: string[] = [];
+  await runRole({ ...f, picks: [claude], say: (m) => lines.push(m) }, request);
+  assert.deepEqual(lines, ['builder started: claude a', 'builder failed after 2 min: exit 1: boom',
+    'builder started: claude a', 'builder finished (0 min)']);
+});
