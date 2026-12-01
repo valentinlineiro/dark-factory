@@ -3,9 +3,9 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseDefects, type Criterion } from '../domain/criteria.ts';
-import type { RunState } from '../domain/run.ts';
+import { limitReached, type RunState } from '../domain/run.ts';
 import { runRole, type Attempt } from './agent.ts';
-import { statusesOf, viewports, withApp, type Project, type VerifyDeps } from './verify.ts';
+import { noLinks, statusesOf, viewports, withApp, type Project, type VerifyDeps } from './verify.ts';
 
 export interface Rehearsal { summary: string; defects: string[]; attempts: Attempt[] }
 
@@ -22,6 +22,7 @@ export async function rehearse(deps: VerifyDeps, dir: string, state: RunState, p
   const ran = await withApp(deps, state.id, join(dir, 'out/baseline/src'), project,
     (run) => run(join(dir, 'done/tests'), results));
   if ('appFailed' in ran) return notChecked('', 'the app did not start on today\'s code');
+  if (ran.value.code !== 0 || ran.value.timedOut) return notChecked('', 'the tests could not run on today\'s code');
   const output = `${ran.value.stdout}\n${ran.value.stderr}`.trim().slice(-60_000); // both screen sizes, not only the last
 
   const passing = tests.filter((c) => viewports.every((v) => {
@@ -33,11 +34,12 @@ export async function rehearse(deps: VerifyDeps, dir: string, state: RunState, p
   const vacuous = tests.length > 0 && passing.length === tests.length
     ? ['every test already passes on today\'s code, so none of them shows that the goal was reached'] : [];
 
-  if (state.agentRuns >= state.maxAgentRuns) return { ...notChecked(summary, 'no agent runs are left'), defects: vacuous };
+  const limit = limitReached(state);
+  if (limit) return { ...notChecked(summary, limit), defects: vacuous };
   const view = fresh(join(out, 'view'));
   for (const file of readdirSync(join(dir, 'done'))) cpSync(join(dir, 'done', file), join(view, file), { recursive: true });
   const shots = join(results, 'shots');
-  if (existsSync(shots)) cpSync(shots, join(view, 'shots'), { recursive: true, verbatimSymlinks: true });
+  if (existsSync(shots)) cpSync(shots, join(view, 'shots'), { recursive: true, filter: noLinks });
   writeFileSync(join(view, 'output.txt'), output);
   const images = viewports.flatMap((v) => existsSync(join(view, 'shots', v))
     ? readdirSync(join(view, 'shots', v)).map((name) => `/view/shots/${v}/${name}`) : []);

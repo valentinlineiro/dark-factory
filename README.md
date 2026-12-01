@@ -47,7 +47,9 @@ the change. A failure the judge calls real goes back to the builder. Otherwise t
 confidence, and at the threshold or above the factory pushes one commit to the branch, waits for the
 deploy workflow (its job named `deploy` must succeed, so auto-deploy has to be on), and reverts if it fails. Workflows, dependencies, Cloudflare settings, migrations,
 score files, new binaries, links, `.env*`, `.dev.vars*`, `.wrangler/` and the project's `configFiles`
-always come to you. Edited tests do not: the judge rules on whether they weaken anything.
+always come to you. Edited tests do not: the judge rules on whether they weaken anything, including an
+old assertion rewritten to expect behaviour the definition of done does not ask for. Any failing
+acceptance test fails the check, whether or not a criterion names it.
 
 **Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
 installs, tests or builds beside a deploy token lets any shipped change read it.

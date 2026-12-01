@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +23,9 @@ const criteria: Criterion[] = [
   { id: 2, kind: 'judged', text: 'hands', inspect: 'fingers', failsWhen: 'blobs', shots: ['hands.png'] },
 ];
 
-function setup(over: { count?: string; title?: string; shot?: boolean; picks?: Pick[]; config?: boolean; judge?: string; only?: Criterion[] } = {}) {
+function setup(over: { count?: string; title?: string; shot?: boolean; picks?: Pick[]; config?: boolean; judge?: string; only?: Criterion[];
+  /** A test no criterion names that fails, a test file that does not load, and a link among the shots. */
+  stray?: 'unexpected' | 'skipped'; loadError?: boolean; link?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'df-'));
   const source = join(dir, 'source'), work = join(dir, 'work');
   mkdirSync(source);
@@ -55,11 +57,14 @@ function setup(over: { count?: string; title?: string; shot?: boolean; picks?: P
       if (req.name.endsWith('-e2e')) {
         const results = hostPath(req, '/results');
         for (const p of ['ipad', 'phone']) {
-          writeFileSync(join(results, `report-${p}.json`), JSON.stringify({ suites: [{ suites: [{ specs: [
-            { title: over.title ?? 'keys light', tests: [{ projectName: p, status: 'expected' }] }] }] }] }));
+          const specs = [{ title: over.title ?? 'keys light', tests: [{ projectName: p, status: 'expected' }] },
+            ...(over.stray ? [{ title: 'burst timing', tests: [{ projectName: p, status: over.stray }] }] : [])];
+          writeFileSync(join(results, `report-${p}.json`), JSON.stringify({ suites: [{ suites: [{ specs }] }],
+            errors: over.loadError ? [{ message: 'SyntaxError in b.spec.ts' }] : [] }));
           mkdirSync(join(results, 'shots', p), { recursive: true });
           if (over.shot !== false)
             for (const name of ['hands.png', `hands-${p}.png`]) writeFileSync(join(results, 'shots', p, name), 'png');
+          if (over.link) symlinkSync('/home/agent/login', join(results, 'shots', p, 'extra.png'));
         }
       }
       if (req.name.endsWith('-judge')) stdout = over.judge ?? '{"results":[{"id":2,"status":"pass","evidence":"fingers clear"}]}';
@@ -159,4 +164,30 @@ test('shouldExpectADeviceNamedScreenshotOnlyFromThatDevice', async () => {
 test('shouldFailWhenADeviceNamedScreenshotIsMissing', async () => {
   const only: Criterion[] = [criteria[0], { ...criteria[1], shots: ['hands-phone.png'] }];
   assert.deepEqual(statuses(await setup({ only, shot: false }).go()), ['pass', 'fail']);
+});
+
+test('shouldFailWhenATestNoCriterionNamesFails', async () => {
+  const out = await setup({ stray: 'unexpected' }).go();
+  assert.deepEqual(statuses(out), ['fail', 'fail']);
+  assert.match((out as { report: string }).report, /burst timing/);
+  assert.deepEqual(statuses(await setup({ stray: 'skipped' }).go()), ['pass', 'pass']);
+});
+
+test('shouldFailWhenATestFileDoesNotLoad', async () => {
+  const out = await setup({ loadError: true }).go();
+  assert.deepEqual(statuses(out), ['fail', 'fail']);
+  assert.match((out as { report: string }).report, /SyntaxError in b\.spec\.ts/);
+});
+
+test('shouldKeepLinkedScreenshotsAwayFromTheJudge', async () => {
+  const s = setup({ link: true });
+  await s.go();
+  assert.deepEqual(readdirSync(join(s.dir, 'out/verify/evidence/shots/ipad')).sort(), ['hands-ipad.png', 'hands.png']);
+});
+
+test('shouldTellTheJudgeThatARewrittenExpectationWeakensTheChecks', async () => {
+  const s = setup({ config: true });
+  await s.go();
+  const judge = s.calls.find((c) => c.name.endsWith('-judge'))!.argv.join('\n');
+  assert.match(judge, /expects different behaviour that done\.md does not ask for/);
 });

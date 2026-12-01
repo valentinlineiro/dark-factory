@@ -76,13 +76,36 @@ export async function measureBaseline(deps: VerifyDeps, dir: string, id: string,
   return counts;
 }
 
-/** Statuses of the tests with this title on one screen size; none when there is no readable report. */
-export function statusesOf(results: string, viewport: string, title: string): string[][] {
-  const specs: { title: string; tests: { status: string }[] }[] = [];
+interface Spec { title: string; tests: { status: string }[] }
+
+/** Every test in one screen size's report and the errors outside any test; null when it cannot be read. */
+function readReport(results: string, viewport: string): { specs: Spec[]; errors: string[] } | null {
+  const specs: Spec[] = [];
   const walk = (suite: any) => { specs.push(...(suite.specs ?? [])); (suite.suites ?? []).forEach(walk); };
-  try { walk(JSON.parse(readOutput(results, `report-${viewport}.json`))); } catch { return []; }
-  return specs.filter((s) => s.title === title).map((s) => s.tests.map((t) => t.status));
+  try {
+    const report = JSON.parse(readOutput(results, `report-${viewport}.json`));
+    walk(report);
+    return { specs, errors: (report.errors ?? []).map((e: any) => String(e.message)) };
+  } catch { return null; }
 }
+
+/** Statuses of the tests with this title on one screen size; none when there is no readable report. */
+export const statusesOf = (results: string, viewport: string, title: string): string[][] =>
+  (readReport(results, viewport)?.specs ?? []).filter((s) => s.title === title).map((s) => s.tests.map((t) => t.status));
+
+/** What went wrong that no criterion would show: a failing test none of them names, or tests that never loaded. */
+const unnamedFailures = (results: string, named: Set<string>) => viewports.flatMap((viewport) => {
+  const report = readReport(results, viewport);
+  if (!report) return [`no test report for ${viewport}`];
+  return [
+    ...report.specs.filter((s) => !named.has(s.title) && s.tests.some((t) => !['expected', 'skipped'].includes(t.status)))
+      .map((s) => `"${s.title}" failed on ${viewport}`),
+    ...report.errors.map((e) => `${viewport}: ${e}`),
+  ];
+});
+
+/** Copy filter for folders a container wrote: a link there could lead a model to its own login. */
+export const noLinks = (path: string) => !lstatSync(path).isSymbolicLink();
 
 const playwrightPassed = (results: string, title: string) => viewports.every((viewport) => {
   const matching = statusesOf(results, viewport, title);
@@ -165,6 +188,9 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   const e2e = ran.value;
   if (e2e.code !== 0 || e2e.timedOut) return failAll(`the acceptance tests could not run:\n${tail(e2e)}`);
 
+  const stray = unnamedFailures(results, new Set(criteria.flatMap((c) => c.testTitle ?? [])));
+  if (stray.length) return failAll(`acceptance tests failed:\n${stray.join('\n')}\n${tail(e2e)}`);
+
   const verdicts = new Map<number, CriterionResult>();
   for (const c of criteria) {
     if (c.kind === 'test') {
@@ -181,8 +207,9 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   const guard: Criterion[] = touched.length ? [{
     id: 0, kind: 'judged', shots: [],
     text: `changes to ${touched.join(', ')} do not weaken the repository's checks`,
-    inspect: 'the diff of those files',
-    failsWhen: 'tests are excluded, narrowed, emptied or made vacuous, or a script only pretends to run them',
+    inspect: 'the diff of those files, and every changed assertion against /evidence/done.md',
+    failsWhen: 'tests are excluded, narrowed, emptied or made vacuous, a script only pretends to run them, ' +
+      'or an existing assertion now expects different behaviour that done.md does not ask for',
   }] : [];
   const all = [...criteria, ...guard];
   const ordered = () => all.map((c) => verdicts.get(c.id)!);
@@ -208,7 +235,7 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   for (const file of ['done.md', 'sketch.md']) {
     if (existsSync(join(dir, 'frozen', file))) cpSync(join(dir, 'frozen', file), join(evidence, file));
   }
-  cpSync(join(results, 'shots'), join(evidence, 'shots'), { recursive: true, verbatimSymlinks: true });
+  cpSync(join(results, 'shots'), join(evidence, 'shots'), { recursive: true, filter: noLinks });
   writeFileSync(join(evidence, 'diff.patch'), diff(bare, state.baseCommit, commit));
   writeFileSync(join(evidence, 'checks.txt'), `${built.output}\n${tail(e2e)}`);
   writeFileSync(join(evidence, 'changed-tests-and-config.txt'), [...tests.modified, ...configs].join('\n') || 'none');
