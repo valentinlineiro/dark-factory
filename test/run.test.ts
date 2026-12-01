@@ -199,3 +199,49 @@ test('shouldFinishAsShippedOrReverted', () => {
   assert.equal(step(done, { type: 'rolledBack', reason: 'asked' }).phase, 'reverted');
   assert.equal(step(pushed, { type: 'shipFailed', reason: 'unknown' }).escalation?.stuck, 'ship');
 });
+
+const suspected = (s: RunState = built(building())) =>
+  step(s, { type: 'suspect', fault: 'WHY it is faulty', results: results('fail'), report: 'the report' });
+const proposed = (s?: RunState) => step(suspected(s), { type: 'fixProposed', question: 'use this fix?' });
+
+test('shouldWaitToFixATestWithoutSpendingABuildWhenTheJudgeSuspectsIt', () => {
+  const s = suspected();
+  assert.deepEqual([s.phase, s.builds, s.note, s.fault], ['fixing', 1, 'the report', 'WHY it is faulty']);
+  assert.equal(proposed().escalation?.kind, 'faulty-test');
+  assert.equal(step(s, { type: 'fixRefused', reason: 'touched done.md' }).escalation?.kind, 'fix-refused');
+});
+
+test('shouldRecheckTheSameBuildWhenAFixIsApproved', () => {
+  const s = step(proposed(), { type: 'fixApproved' });
+  assert.deepEqual([s.phase, s.commit, s.builds, s.results.length, s.note, s.fault, s.escalation],
+    ['verifying', 'c1', 1, 0, null, null, null]);
+});
+
+test('shouldBuildAgainWhenAFixIsRejected', () => {
+  const spent = proposed(built(verified(built(verified(built(building()), 'fail'), 'c2'), 'fail'), 'c3'));
+  const s = step(spent, { type: 'answered', text: 'the test is right', addRuns: 3 });
+  assert.deepEqual([s.phase, s.buildAllowance, s.maxAgentRuns, s.fault], ['building', 4, 15, null]);
+  assert.match(s.note!, /the report[\s\S]*the test is right/);
+  assert.doesNotMatch(s.note!, /WHY/);
+  assert.throws(() => step(spent, { type: 'answered', text: 'x', rulings: { 1: 'pass' } }), InvalidTransition);
+});
+
+test('shouldLetASuspicionStartFromAStoppedRun', () => {
+  const s = step(failThreeTimes(), { type: 'suspect', fault: 'mistimed shot' });
+  assert.deepEqual([s.phase, s.escalation, s.results.length, s.note], ['fixing', null, 1, 'the report']);
+});
+
+test('shouldRefuseToSuspectATestWhenThereIsNoBuild', () => {
+  const asking = step(building(), { type: 'asked', role: 'builder', question: 'q' });
+  assert.throws(() => step(asking, { type: 'suspect', fault: 'x' }), InvalidTransition);
+});
+
+test('shouldRefuseToSuspectATestWhenTheRunHasPushed', () => {
+  const pushed = step(attacked(attacking()), { type: 'pushing', commit: 'sq' });
+  const unconfirmed = step(pushed, { type: 'shipFailed', reason: 'unknown' });
+  assert.throws(() => step(unconfirmed, { type: 'suspect', fault: 'x' }), InvalidTransition);
+});
+
+test('shouldRefuseToApproveAFixWhenNoneIsWaiting', () => {
+  assert.throws(() => step(failThreeTimes(), { type: 'fixApproved' }), InvalidTransition);
+});
