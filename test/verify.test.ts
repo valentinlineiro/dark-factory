@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -190,4 +190,26 @@ test('shouldTellTheJudgeThatARewrittenExpectationWeakensTheChecks', async () => 
   await s.go();
   const judge = s.calls.find((c) => c.name.endsWith('-judge'))!.argv.join('\n');
   assert.match(judge, /expects different behaviour that done\.md does not ask for/);
+});
+
+const failedTests = async (o: Parameters<typeof setup>[0]) => {
+  const out = await setup(o).go();
+  assert.ok('results' in out);
+  return out.failedTests;
+};
+
+test('shouldNameTheTestsThatFailed', async () => {
+  assert.deepEqual(await failedTests({ stray: 'unexpected' }), ['burst timing']);
+  assert.deepEqual(await failedTests({ title: 'something else' }), ['keys light']);
+  assert.deepEqual(await failedTests({}), []);
+});
+
+test('shouldNameNoTestWhenTheChecksFailedBeforeTheTests', async () => {
+  assert.deepEqual(await failedTests({ count: '4' }), []);
+});
+
+test('shouldKeepTheTestOutputForALaterLook', async () => {
+  const s = setup();
+  await s.go();
+  assert.equal(existsSync(join(s.dir, 'out/verify/output.txt')), true);
 });

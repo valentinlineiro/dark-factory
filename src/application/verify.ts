@@ -20,7 +20,8 @@ export interface VerifyDeps {
   stepTimeoutMs?: number;
 }
 export type VerifyOutcome =
-  | { results: CriterionResult[]; report: string; attempts: Attempt[] }
+  /** failedTests: titles that did not pass; empty when the check ended before the tests ran. */
+  | { results: CriterionResult[]; report: string; failedTests: string[]; attempts: Attempt[] }
   | { noTool: string; attempts: Attempt[] };
 
 const factory = new URL('../../', import.meta.url).pathname;
@@ -93,16 +94,18 @@ function readReport(results: string, viewport: string): { specs: Spec[]; errors:
 export const statusesOf = (results: string, viewport: string, title: string): string[][] =>
   (readReport(results, viewport)?.specs ?? []).filter((s) => s.title === title).map((s) => s.tests.map((t) => t.status));
 
-/** What went wrong that no criterion would show: a failing test none of them names, or tests that never loaded. */
-const unnamedFailures = (results: string, named: Set<string>) => viewports.flatMap((viewport) => {
-  const report = readReport(results, viewport);
-  if (!report) return [`no test report for ${viewport}`];
-  return [
-    ...report.specs.filter((s) => !named.has(s.title) && s.tests.some((t) => !['expected', 'skipped'].includes(t.status)))
-      .map((s) => `"${s.title}" failed on ${viewport}`),
-    ...report.errors.map((e) => `${viewport}: ${e}`),
-  ];
-});
+/** Every test that failed, on which screen size, and whatever kept tests from running at all. */
+export function failures(results: string): { failed: { viewport: string; title: string }[]; errors: string[] } {
+  const failed: { viewport: string; title: string }[] = [], errors: string[] = [];
+  for (const viewport of viewports) {
+    const report = readReport(results, viewport);
+    if (!report) { errors.push(`no test report for ${viewport}`); continue; }
+    for (const spec of report.specs)
+      if (spec.tests.some((t) => !['expected', 'skipped'].includes(t.status))) failed.push({ viewport, title: spec.title });
+    errors.push(...report.errors.map((e) => `${viewport}: ${e}`));
+  }
+  return { failed, errors };
+}
 
 /** Copy filter for folders a container wrote: a link there could lead a model to its own login. */
 export const noLinks = (path: string) => !lstatSync(path).isSymbolicLink();
@@ -148,8 +151,9 @@ const shotExists = (results: string, shot: string) => {
 
 export async function verify(deps: VerifyDeps, dir: string, state: RunState, project: Project, criteria: Criterion[]): Promise<VerifyOutcome> {
   let attempts: Attempt[] = [];
+  let failedTests: string[] = [];
   const failAll = (report: string): VerifyOutcome => ({
-    results: criteria.map(({ id }) => ({ id, status: 'fail', evidence: report.slice(0, 300) })), report, attempts,
+    results: criteria.map(({ id }) => ({ id, status: 'fail', evidence: report.slice(0, 300) })), report, failedTests, attempts,
   });
 
   const frozen = JSON.parse(readFileSync(join(dir, 'frozen.json'), 'utf8'));
@@ -188,7 +192,13 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   const e2e = ran.value;
   if (e2e.code !== 0 || e2e.timedOut) return failAll(`the acceptance tests could not run:\n${tail(e2e)}`);
 
-  const stray = unnamedFailures(results, new Set(criteria.flatMap((c) => c.testTitle ?? [])));
+  writeFileSync(join(out, 'output.txt'), `${e2e.stdout}\n${e2e.stderr}`.trim().slice(-60_000));
+  const { failed, errors } = failures(results);
+  const named = new Set(criteria.flatMap((c) => c.testTitle ?? []));
+  failedTests = [...new Set([...failed.map((f) => f.title),
+    ...criteria.filter((c) => c.kind === 'test' && !playwrightPassed(results, c.testTitle!)).map((c) => c.testTitle!)])].sort();
+  // A failing test no criterion names, or tests that never loaded, would otherwise go unnoticed.
+  const stray = [...failed.filter((f) => !named.has(f.title)).map((f) => `"${f.title}" failed on ${f.viewport}`), ...errors];
   if (stray.length) return failAll(`acceptance tests failed:\n${stray.join('\n')}\n${tail(e2e)}`);
 
   const verdicts = new Map<number, CriterionResult>();
@@ -227,9 +237,9 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   const judged = all.filter((c) => c.kind === 'judged' && !verdicts.has(c.id));
   if ([...verdicts.values()].some((r) => r.status === 'fail')) {
     for (const c of judged) verdicts.set(c.id, { id: c.id, status: 'fail', evidence: 'not judged: other criteria already failed' });
-    return { results: ordered(), report: report(), attempts };
+    return { results: ordered(), report: report(), failedTests, attempts };
   }
-  if (judged.length === 0) return { results: ordered(), report: report(), attempts };
+  if (judged.length === 0) return { results: ordered(), report: report(), failedTests, attempts };
 
   const evidence = fresh(join(out, 'evidence'));
   for (const file of ['done.md', 'sketch.md']) {
@@ -259,5 +269,5 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   attempts = judge.attempts;
   if (!judge.ok) return { noTool: judge.reason, attempts };
   for (const r of judge.value) verdicts.set(r.id, r);
-  return { results: ordered(), report: report(), attempts };
+  return { results: ordered(), report: report(), failedTests, attempts };
 }
