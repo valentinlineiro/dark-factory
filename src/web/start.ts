@@ -9,8 +9,10 @@ export const starter = (root: string): Start => (id, action, args, exit) => {
   const dir = runDir(root, id);
   rmSync(join(dir, 'action.json'), { force: true });
   const log = openSync(join(dir, 'console.log'), 'a');
-  const child = spawn(process.execPath, [join(root, 'src/cli.ts'), ...args], { cwd: root, detached: true, stdio: ['ignore', log, log] });
-  closeSync(log);
+  let child;
+  try {
+    child = spawn(process.execPath, [join(root, 'src/cli.ts'), ...args], { cwd: root, detached: true, stdio: ['ignore', log, log] });
+  } finally { closeSync(log); }
   const ended = (code: number) => {
     writeFileSync(join(dir, 'action.json'), JSON.stringify({ action, code }));
     exit();

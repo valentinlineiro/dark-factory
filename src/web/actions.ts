@@ -12,7 +12,8 @@ export class Refused extends Error {
 
 type Body = Record<string, unknown>;
 const bad = (reason: string): never => { throw new Refused(400, reason); };
-const text = (body: Body) => typeof body.text === 'string' && body.text.trim() ? body.text : bad('write something first');
+const text = (body: Body) => typeof body.text !== 'string' || !body.text.trim() ? bad('write something first')
+  : body.text.includes('\0') ? bad('the text holds a character a command cannot carry') : body.text;
 const positive = (flag: string, value: unknown) =>
   value === undefined ? [] : typeof value === 'number' && value > 0 ? [`--${flag}=${value}`] : bad(`${flag} must be a positive number`);
 const rules = (rulings: unknown) => Object.entries((rulings ?? {}) as Body).map(([id, status]) =>

@@ -7,8 +7,7 @@
 web
 
 ## Stack
-A web framework, chosen by the user over plain HTML. Which one is still open (Angular proposed: the
-user's piano-coach uses it). The factory itself stays TypeScript on Node 24.
+Angular, in `ui/`, chosen by the user over plain HTML. The factory itself stays TypeScript on Node 24.
 
 ## Users
 One person: the factory's owner, an expert, at the PC that runs it. They give it goals for their own

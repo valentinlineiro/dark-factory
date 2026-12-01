@@ -79,7 +79,10 @@ export function createServer(options: Options): http.Server {
     const argv = decide(options.root, id!, action!, given);
     if (argv) {
       starting.add(id!);
-      options.start(id!, action!, argv, () => starting.delete(id!));
+      try { options.start(id!, action!, argv, () => starting.delete(id!)); } catch {
+        starting.delete(id!); // nothing runs, so nothing will ever say it ended
+        throw new Refused(500, 'the command could not be started');
+      }
     }
     sendJson(res, 202, { started: true });
   }

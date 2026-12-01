@@ -252,3 +252,27 @@ test('shouldKeepTheOutputAndTheExitCodeOfTheCommandItStarts', async () => {
   assert.match(readFileSync(join(dir, 'console.log'), 'utf8'), /got ship -- r1/);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'action.json'), 'utf8')), { action: 'ship', code: 1 });
 });
+
+test('shouldNotBlockARunWhenStartingItsCommandThrows', async () => {
+  const base = root();
+  fakeRun(base, 'r1', escalation('protected'));
+  let fail = true;
+  const server = createServer({ root: base, token: TOKEN, dist: base,
+    start: () => { if (fail) throw new Error('spawn failed'); } });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/runs/r1`;
+  const headers = { 'x-factory-token': TOKEN };
+  const { version } = await (await fetch(url, { headers })).json();
+  const ship = () => fetch(`${url}/ship`, { method: 'POST', headers, body: JSON.stringify({ version }) });
+  const first = await ship();
+  assert.deepEqual([first.status, (await first.json()).reason], [500, 'the command could not be started']);
+  fail = false;
+  assert.equal((await ship()).status, 202);
+});
+
+test('shouldRefuseTextThatCannotBeAnArgument', async () => {
+  const s = await acting(escalation('question'));
+  assert.equal((await s.act('answer', { text: 'a\u0000b' })).status, 400);
+  assert.deepEqual(s.started, []);
+});

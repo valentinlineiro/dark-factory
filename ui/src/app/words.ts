@@ -27,3 +27,33 @@ export function tally(s: Sheet): string {
 }
 
 export const STATUS: Record<string, string> = { pass: 'passes', fail: 'fails', unsure: 'unsure' };
+
+export const STOPS: Record<string, string> = {
+  question: 'It asked you something.', blocked: 'The builder is blocked.', builds: 'No build is left.',
+  unsure: 'The judge is unsure.', limit: 'A run limit is spent.', 'no-tool': 'No agent could do the step.',
+  protected: 'Protected files changed.', confidence: 'Confidence is below the threshold.', ship: 'Shipping stopped.',
+  'faulty-test': 'A locked test looks faulty.', 'fix-refused': 'No usable fix for the suspected test.',
+};
+
+export interface AttackSummary { open: string[]; unchecked: string[]; concerns: string[]; raw: string }
+
+const TEST = /^\S+ ".*": (\w+)(?:, judged (\w+))?$/;
+const list = (lines: string[], label: string) =>
+  lines.filter((l) => l.startsWith(label)).flatMap((l) => l.slice(label.length).split('; '));
+
+/** What stands open before shipping, taken from what the run recorded and nothing else. */
+export function attackSummary(s: Sheet): AttackSummary {
+  const notes = s.attack?.notes ?? '', lines = notes.split('\n');
+  const tests = lines.flatMap((l) => TEST.exec(l) ?? []).length ? lines.map((l) => TEST.exec(l)).filter((m) => m !== null) : [];
+  const failed = tests.filter((m) => m[1] !== 'passed');
+  const judged = [...new Set(failed.map((m) => m[2]).filter(Boolean))]
+    .map((ruling) => `${failed.filter((m) => m[2] === ruling).length} ${ruling}`).join(', ');
+  const open: string[] = [];
+  if (!s.attack) open.push('Not attacked.');
+  else if (failed.length) open.push(`${failed.length} of ${tests.length} attack tests failed${judged ? ` (${judged})` : ''}.`);
+  else if (tests.length) open.push(`All ${tests.length} attack tests passed.`);
+  else if (notes) open.push(notes);
+  if (s.attack?.protected.length) open.push(`Protected files changed: ${s.attack.protected.join(', ')}`);
+  open.push(s.confidence === null ? 'No confidence score.' : `Confidence ${s.confidence}; it ships alone from ${s.threshold}.`);
+  return { open, unchecked: list(lines, 'Not checked: '), concerns: list(lines, 'Concerns: '), raw: tests.length ? notes : '' };
+}

@@ -1,12 +1,12 @@
 // The proof sheet: the change in the main column, what was and was not checked in the margin, sign-off below it.
-import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, output, signal, untracked } from '@angular/core';
 import type { Sheet } from '../../../src/application/sheet-types';
 import { Api } from './api';
 import { Confirm } from './confirm';
 import { Shots } from './shots';
-import { STATUS, heading, tally } from './words';
+import { STATUS, STOPS, attackSummary, heading, tally } from './words';
 
-type Asking = { action: 'ship' | 'rollback'; yes: string; what: string };
+type Asking = { action: 'ship' | 'rollback' | 'resume'; yes: string; what: string; version: string };
 
 @Component({
   selector: 'app-sheet',
@@ -33,26 +33,45 @@ export class SheetView {
   sent = linkedSignal({ source: this.id, computation: () => '' });
   unfolded = linkedSignal({ source: this.id, computation: () => false });
   sending = signal(false);
+  // The version on screen when the user started writing: their words are about that one.
+  private seen = linkedSignal({ source: this.id, computation: () => null as string | null });
 
   heading = computed(() => heading(this.sheet()));
   tally = computed(() => tally(this.sheet()));
   STATUS = STATUS;
   off = computed(() => this.sending() || this.stale());
   unsure = computed(() => this.sheet().criteria.filter((c) => c.status === 'unsure'));
-  confidence = computed(() => {
-    const { confidence, threshold } = this.sheet();
-    return confidence === null ? 'No confidence score.' : `Confidence ${confidence}; it ships alone from ${threshold}.`;
-  });
+  attack = computed(() => attackSummary(this.sheet()));
+  STOPS = STOPS;
+
+  constructor() {
+    // A confirmation describes one version of the run: if the run moves on, it is withdrawn.
+    effect(() => {
+      const version = this.sheet().version, asking = untracked(this.asking);
+      if (!asking || asking.version === version) return;
+      this.asking.set(null);
+      this.refused.set('The run changed while you were deciding: look again.');
+    });
+  }
+
+  type(event: Event) {
+    this.seen.update((seen) => seen ?? this.sheet().version);
+    this.text.set(this.value(event));
+  }
 
   value = (event: Event) => (event.target as HTMLInputElement | HTMLTextAreaElement).value;
   checked = (event: Event) => (event.target as HTMLInputElement).checked;
   rule = (id: number, status: string) => this.rulings.update((r) => ({ ...r, [id]: status }));
 
-  confirm(action: 'ship' | 'rollback') {
-    const s = this.sheet(), branch = s.branch ?? 'the deploy branch';
-    this.asking.set(action === 'ship'
-      ? { action, yes: 'Yes, ship', what: `Ship ${s.project}: push commit ${s.commit?.slice(0, 12) ?? 'unknown'} to ${branch}, which deploys it.` }
-      : { action, yes: 'Yes, roll back', what: `Roll back ${s.project}: undo commit ${s.pushed?.slice(0, 12)} on ${branch}, which deploys the old code.` });
+  confirm(action: Asking['action']) {
+    const s = this.sheet(), branch = s.branch ?? 'the deploy branch', commit = s.commit?.slice(0, 12) ?? 'unknown';
+    const said = {
+      ship: ['Yes, ship', `Ship ${s.project}: push commit ${commit} to ${branch}, which deploys it.`],
+      rollback: ['Yes, roll back', `Roll back ${s.project}: undo commit ${s.pushed?.slice(0, 12)} on ${branch}, which deploys the old code.`],
+      resume: ['Yes, resume shipping', `Resume shipping ${s.project}: this goes on pushing commit ${commit} to ${branch}, which deploys it.`],
+    }[action];
+    this.refused.set('');
+    this.asking.set({ action, yes: said[0]!, what: said[1]!, version: s.version });
   }
 
   /** Sends words: an answer, or what is wrong. */
@@ -63,12 +82,13 @@ export class SheetView {
     if (stop === 'limit' && this.addRuns()) body['addRuns'] = Number(this.addRuns());
     if (stop === 'limit' && this.addHours()) body['addHours'] = Number(this.addHours());
     if (this.redefine()) body['redefine'] = true;
-    return this.act('answer', body);
+    return this.act('answer', body, this.seen() ?? undefined);
   }
 
-  async act(action: string, extra: object = {}) {
+  async act(action: string, extra: object = {}, about?: string) {
     if (this.off()) return;
-    const { id, version } = this.sheet();
+    const { id, version: current } = this.sheet();
+    const version = about ?? current;
     this.asking.set(null);
     this.sending.set(true);
     this.refused.set('');
@@ -83,6 +103,7 @@ export class SheetView {
     } catch {
       this.refused.set('The factory cannot be reached. Nothing may have started: look again before retrying.');
     } finally {
+      this.seen.set(null); // a refusal tells them to look again; the next try is about what they then see
       this.sending.set(false);
       this.acted.emit();
     }

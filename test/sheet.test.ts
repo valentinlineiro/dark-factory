@@ -105,3 +105,13 @@ test('shouldHideAndRestoreARunWhenSetAside', () => {
   assert.equal(existsSync(join(dir, 'aside')), false);
   assert.equal(readFileSync(join(dir, 'state.json'), 'utf8'), before);
 });
+
+test('shouldStillListEveryRunWhenALogLineIsNotAnEntry', () => {
+  const base = root();
+  fakeRun(base, 'good');
+  const dir = fakeRun(base, 'odd');
+  appendFileSync(join(dir, 'log.jsonl'), 'null\n["at"]\n"x"\n{"at":5}\n');
+  assert.equal(rows(base).length, 2);
+  assert.equal(rows(base).find((r) => r.id === 'odd')!.since, '');
+  assert.equal(sheet(base, 'odd').attack, null);
+});

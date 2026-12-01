@@ -157,6 +157,70 @@ describe('the sheets', () => {
     }
   });
 
+  it('shouldCloseTheConfirmationAndSendNothingWhenTheRunMovesOn', async () => {
+    const server = serve([sheet()]);
+    await open();
+    await press('Ship');
+    server.sheets['r1'] = sheet({ version: 'v2', commit: 'other123' });
+    await fixture.componentInstance.refresh();
+    await settle();
+    expect(el().querySelector('dialog')).toBeNull();
+    expect(server.posted).toEqual([]);
+    expect(el().querySelector('[role="alert"]')!.textContent).toContain('changed');
+  });
+
+  it('shouldSendTheVersionTheUserWasReadingWhenTheyStartedTyping', async () => {
+    const server = serve([sheet({ need: 'answer', stopKind: 'question' })]);
+    await open();
+    await type('textarea', 'my answer');
+    server.sheets['r1'] = sheet({ need: 'answer', stopKind: 'question', version: 'v2' });
+    await fixture.componentInstance.refresh();
+    await settle();
+    await press('Answer');
+    expect(server.posted[0].body.version).toBe('v1');
+  });
+
+  it('shouldAskBeforeResumingARunThatWasShipping', async () => {
+    const server = serve([sheet({ need: 'resume', phase: 'shipping' })]);
+    await open();
+    await press('Resume');
+    expect(server.posted).toEqual([]);
+    expect(el().querySelector('dialog')!.textContent).toContain('main');
+    await press('Yes, resume shipping', el().querySelector('dialog')!);
+    expect(server.posted[0].url).toBe('/api/runs/r1/resume');
+  });
+
+  it('shouldStateWhatIsOpenAboveTheShipButton', async () => {
+    serve([sheet({ attack: { confidence: null, protected: ['src/app.ts'], notes:
+      'Attack tests:\na.spec.ts "one": passed\nb.spec.ts "two; three": failed, judged unsure\nc.spec.ts "four": failed, judged wrong\n' +
+      'The judge could not tell.\nNot checked: real speakers; Safari\nConcerns: clock may stall' } })]);
+    await open();
+    const notes = el().querySelector('.notes')!;
+    const open_ = [...notes.querySelectorAll('.open li')].map((li) => li.textContent!.trim());
+    expect(open_).toEqual(['2 of 3 attack tests failed (1 unsure, 1 wrong).', 'Protected files changed: src/app.ts', 'No confidence score.']);
+    expect([...notes.querySelectorAll('.unchecked li')].map((li) => li.textContent)).toEqual(['real speakers', 'Safari']);
+    expect([...notes.querySelectorAll('.concerns li')].map((li) => li.textContent)).toEqual(['clock may stall']);
+    expect(notes.querySelector('details')!.textContent).toContain('The judge could not tell.');
+  });
+
+  it('shouldWordTheStopAndSayWhatIsOnTheBranch', async () => {
+    serve([sheet({ need: 'stopped-ship', stopKind: 'ship', pushed: 'dda6887aaaaa', progress: '14:56 shipped' })]);
+    await open();
+    const notes = el().querySelector('.notes')!.textContent!;
+    expect(notes).toContain('On main: commit dda6887.');
+    expect(notes).toContain('Last progress line: 14:56 shipped');
+    expect(notes).not.toContain('Stopped: ship');
+  });
+
+  it('shouldPutTheScreenshotsFirstAndOpenThemFullSize', async () => {
+    serve([sheet({ shots: [{ viewport: 'ipad', name: 'a.png' }] })]);
+    await open();
+    const headings = [...el().querySelectorAll('.body h2')].map((h) => h.textContent);
+    expect(headings).toEqual(['This build', 'Criteria']);
+    const link = el().querySelector('figure a')!;
+    expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['blob:shot', '_blank']);
+  });
+
   it('shouldSendTheVersionTheTextAndTheRulingsWhenAnUnsureStopIsAnswered', async () => {
     const server = serve([sheet({ need: 'answer', stopKind: 'unsure',
       criteria: [{ id: 2, kind: 'judged', text: 'hands', status: 'unsure', evidence: 'blurry' }] })]);

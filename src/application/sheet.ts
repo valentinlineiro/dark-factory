@@ -22,7 +22,10 @@ const json = <T>(dir: string, path: string): T | null => {
   try { return JSON.parse(readOutput(dir, path)); } catch { return null; }
 };
 const entries = (dir: string): any[] => (text(dir, 'log.jsonl') ?? '').split('\n').flatMap((line) => {
-  try { return line ? [JSON.parse(line)] : []; } catch { return []; } // a half-written last line
+  try {
+    const entry = line ? JSON.parse(line) : null;
+    return entry && typeof entry === 'object' && !Array.isArray(entry) ? [entry] : [];
+  } catch { return []; } // a half-written last line
 });
 
 /** The path of a screenshot, refusing anything that is not a regular .png reached without links. */
@@ -48,7 +51,7 @@ const shots = (dir: string) => VIEWPORTS.flatMap((viewport) => {
 function row(dir: string): Row {
   const id = basename(dir), busy = holder(dir) !== null, log = entries(dir);
   const base = {
-    id, busy, aside: existsSync(join(dir, 'aside')), since: log.at(-1)?.at ?? '',
+    id, busy, aside: existsSync(join(dir, 'aside')), since: typeof log.at(-1)?.at === 'string' ? log.at(-1).at : '',
     progress: text(dir, 'progress.log')?.trim().split('\n').at(-1) || null,
   };
   try {

@@ -36,6 +36,7 @@ export class App {
   async open(id: string) {
     this.selected.set(id);
     await this.refresh();
+    document.querySelector('main')?.scrollIntoView?.({ block: 'start' });
   }
 
   async refresh(): Promise<void> {

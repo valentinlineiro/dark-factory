@@ -34,7 +34,7 @@ h1 { font-weight: 900; font-size: 2.25rem; line-height: 1.1; letter-spacing: -0.
 .body > .link { margin: 0.35rem 0 0; font-size: 0.875rem; }
 section { margin-top: 2rem; }
 section h2 { font-size: 1.1rem; margin-bottom: 0.6rem; }
-pre { font-size: 0.8125rem; white-space: pre; overflow: auto; max-height: 28rem; border-top: 1px solid var(--rule); padding-top: 0.6rem; }
+pre { font-size: 0.8125rem; white-space: pre; overflow-x: auto; border-top: 1px solid var(--rule); padding-top: 0.6rem; }
 pre.prose { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 70ch; }
 .tally { font-weight: 600; margin-bottom: 0.5rem; }
 .criteria { padding-left: 1.5rem; }
@@ -50,13 +50,15 @@ figcaption { font-size: 0.8125rem; color: var(--quiet); margin-top: 0.25rem; ove
 .problem { border: 3px solid var(--ink); padding: 1rem; }
 
 .margin { border-left: 5px solid var(--note); padding-left: 1.5rem; min-width: 0; }
-/* Beside the change, notes and sign-off stay in view while the evidence scrolls. */
-@media (min-width: 1101px) { .margin { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow: auto; padding-right: 0.25rem; } }
+/* The list scrolls on its own, so choosing a run does not move the sheet. */
+@media (min-width: 761px) { nav { position: sticky; top: 0.5rem; max-height: calc(100vh - 1rem); overflow-y: auto; } }
 .notes { color: var(--note); font-weight: 600; display: grid; gap: 0.75rem; overflow-wrap: anywhere; }
-.notes pre { color: var(--note); font-weight: 400; border: 0; padding: 0; max-height: none; }
+.notes pre { color: var(--note); font-weight: 400; border: 0; padding: 0; }
+.notes ul { list-style: none; display: grid; gap: 0.4rem; }
+.notes .unchecked, .notes .concerns { font-weight: 400; margin-top: -0.35rem; }
+summary { cursor: pointer; font-size: 0.8125rem; text-decoration: underline; text-underline-offset: 3px; }
+figure a { display: block; }
 .sign { display: grid; gap: 0.75rem; margin-top: 2rem; background: var(--paper); padding: 0.75rem 0; }
-/* The sign-off stays reachable even when the notes are long. */
-@media (min-width: 1101px) { .sign { position: sticky; bottom: 0; } }
 button { font: 600 1rem 'Libre Franklin', sans-serif; color: var(--ink); background: var(--paper); border: 2px solid var(--ink); padding: 0.6rem 1rem; cursor: pointer; }
 .sign > button, dialog button { border-width: 4px; font-weight: 900; font-size: 1.125rem; padding: 0.8rem 1rem; }
 button.primary { background: var(--ink); color: var(--paper); }

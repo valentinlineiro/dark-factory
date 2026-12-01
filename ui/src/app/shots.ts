@@ -8,7 +8,9 @@ import { Api } from './api';
   template: `
     @for (shot of shown(); track shot.name + shot.viewport) {
       <figure>
-        <img [src]="shot.url" [alt]="shot.name + ' on ' + shot.viewport">
+        <a [href]="shot.url" target="_blank" rel="noopener" title="Open full size">
+          <img [src]="shot.url" [alt]="shot.name + ' on ' + shot.viewport">
+        </a>
         <figcaption>{{ shot.name }} · {{ shot.viewport }}</figcaption>
       </figure>
     }`,
