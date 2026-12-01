@@ -19,7 +19,7 @@ nav ul { list-style: none; display: grid; gap: 0.25rem; }
 nav li button { display: grid; gap: 0.15rem; width: 100%; text-align: left; border: 0; background: transparent; padding: 0.6rem 0.75rem; }
 nav li button:hover { background: #d6d9dc; }
 nav li button[aria-current='true'] { background: var(--paper); }
-nav li span { color: var(--quiet); font-size: 0.875rem; overflow-wrap: anywhere; }
+nav li span, nav li time { color: var(--quiet); font-size: 0.875rem; font-weight: 400; overflow-wrap: anywhere; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .empty, .broken { padding: 0.6rem 0.75rem; display: grid; }
 .link { border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; margin: 1.25rem 0.75rem 0.5rem; padding: 0; }
@@ -28,7 +28,10 @@ nav li span { color: var(--quiet); font-size: 0.875rem; overflow-wrap: anywhere;
 .sheet.blank { display: block; }
 h1 { font-weight: 900; font-size: 2.25rem; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
 .where { color: var(--quiet); margin: 0.5rem 0 1rem; font-size: 0.875rem; }
-.goal { max-width: 70ch; overflow-wrap: anywhere; }
+.body { min-width: 0; overflow-wrap: anywhere; }
+.goal { max-width: 70ch; }
+.goal.folded { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.body > .link { margin: 0.35rem 0 0; font-size: 0.875rem; }
 section { margin-top: 2rem; }
 section h2 { font-size: 1.1rem; margin-bottom: 0.6rem; }
 pre { font-size: 0.8125rem; white-space: pre; overflow: auto; max-height: 28rem; border-top: 1px solid var(--rule); padding-top: 0.6rem; }
@@ -36,7 +39,8 @@ pre.prose { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; max-w
 .tally { font-weight: 600; margin-bottom: 0.5rem; }
 .criteria { padding-left: 1.5rem; }
 .criteria li { padding: 0.5rem 0; border-bottom: 1px solid var(--rule); }
-.criteria li > span { display: inline-block; max-width: 60ch; margin-right: 0.75rem; }
+.criteria li > span { margin-right: 0.75rem; }
+.criteria li { max-width: 70ch; }
 .criteria strong.fail, .criteria strong.unsure, .criteria strong.none { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
 .criteria small { display: block; color: var(--quiet); font-size: 0.8125rem; overflow-wrap: anywhere; }
 .shots { display: flex; flex-wrap: wrap; gap: 1rem; }
@@ -46,9 +50,13 @@ figcaption { font-size: 0.8125rem; color: var(--quiet); margin-top: 0.25rem; ove
 .problem { border: 3px solid var(--ink); padding: 1rem; }
 
 .margin { border-left: 5px solid var(--note); padding-left: 1.5rem; min-width: 0; }
+/* Beside the change, notes and sign-off stay in view while the evidence scrolls. */
+@media (min-width: 1101px) { .margin { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow: auto; padding-right: 0.25rem; } }
 .notes { color: var(--note); font-weight: 600; display: grid; gap: 0.75rem; overflow-wrap: anywhere; }
-.notes pre { color: var(--note); font-weight: 400; border: 0; padding: 0; max-height: 18rem; }
-.sign { display: grid; gap: 0.75rem; margin-top: 2rem; position: sticky; bottom: 0; background: var(--paper); padding: 0.75rem 0; }
+.notes pre { color: var(--note); font-weight: 400; border: 0; padding: 0; max-height: none; }
+.sign { display: grid; gap: 0.75rem; margin-top: 2rem; background: var(--paper); padding: 0.75rem 0; }
+/* The sign-off stays reachable even when the notes are long. */
+@media (min-width: 1101px) { .sign { position: sticky; bottom: 0; } }
 button { font: 600 1rem 'Libre Franklin', sans-serif; color: var(--ink); background: var(--paper); border: 2px solid var(--ink); padding: 0.6rem 1rem; cursor: pointer; }
 .sign > button, dialog button { border-width: 4px; font-weight: 900; font-size: 1.125rem; padding: 0.8rem 1rem; }
 button.primary { background: var(--ink); color: var(--paper); }
@@ -69,4 +77,4 @@ dialog button { margin-right: 0.75rem; }
 dialog::backdrop { background: rgb(17 17 17 / 0.55); }
 
 @media (max-width: 1100px) { .sheet { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); padding: 0.5rem 1rem 1rem; } .sheet { padding: 1.25rem; min-height: 0; } header, .banner { padding-inline: 1rem; margin-inline: 0; } }
+@media (max-width: 760px) { nav { max-height: 40vh; overflow: auto; } .layout { grid-template-columns: minmax(0, 1fr); padding: 0.5rem 1rem 1rem; } .sheet { padding: 1.25rem; min-height: 0; } header, .banner { padding-inline: 1rem; margin-inline: 0; } }

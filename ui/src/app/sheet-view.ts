@@ -31,6 +31,7 @@ export class SheetView {
   asking = linkedSignal({ source: this.id, computation: () => null as Asking | null });
   refused = linkedSignal({ source: this.id, computation: () => '' });
   sent = linkedSignal({ source: this.id, computation: () => '' });
+  unfolded = linkedSignal({ source: this.id, computation: () => false });
   sending = signal(false);
 
   heading = computed(() => heading(this.sheet()));
@@ -50,8 +51,8 @@ export class SheetView {
   confirm(action: 'ship' | 'rollback') {
     const s = this.sheet(), branch = s.branch ?? 'the deploy branch';
     this.asking.set(action === 'ship'
-      ? { action, yes: 'Yes, ship', what: `Ship ${s.project}: push commit ${s.commit ?? 'unknown'} to ${branch}, which deploys it.` }
-      : { action, yes: 'Yes, roll back', what: `Roll back ${s.project}: undo commit ${s.pushed} on ${branch}, which deploys the old code.` });
+      ? { action, yes: 'Yes, ship', what: `Ship ${s.project}: push commit ${s.commit?.slice(0, 12) ?? 'unknown'} to ${branch}, which deploys it.` }
+      : { action, yes: 'Yes, roll back', what: `Roll back ${s.project}: undo commit ${s.pushed?.slice(0, 12)} on ${branch}, which deploys the old code.` });
   }
 
   /** Sends words: an answer, or what is wrong. */

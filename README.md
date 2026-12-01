@@ -96,4 +96,4 @@ is recorded as unknown. The threshold is yours to change.
 - A rollback happens when the deploy workflow fails. A smoke test sees only what it checks, so a
   broken feature can stay live until you run `factory rollback`.
 - Shipped app code can read whatever the deployed app can read.
-- Tests: `npm test`.
+- Tests: `npm test`; the page's: `npm --prefix ui test -- --watch=false`.

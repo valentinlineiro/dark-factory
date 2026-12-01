@@ -70,6 +70,7 @@ test('shouldSendNosniffAndAContentSecurityPolicyOnEveryResponse', async () => {
   for (const response of [await s.get('/'), await s.get('/api/runs'), await s.get('/api/runs', null), await s.get('/api/nothing')]) {
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.match(response.headers.get('content-security-policy')!, /default-src 'self'.*frame-ancestors 'none'/);
+    assert.match(response.headers.get('content-security-policy')!, /base-uri 'self'/); // the page's own <base>
   }
 });
 

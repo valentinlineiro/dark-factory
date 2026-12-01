@@ -1,4 +1,5 @@
 // The page: what waits for you at the left, one sheet at the right.
+import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import type { Row, Sheet } from '../../../src/application/sheet-types';
 import { Api, Unauthorized } from './api';
@@ -9,7 +10,7 @@ const POLL_MS = 5000;
 
 @Component({
   selector: 'app-root',
-  imports: [SheetView],
+  imports: [DatePipe, SheetView],
   templateUrl: './app.html',
 })
 export class App {

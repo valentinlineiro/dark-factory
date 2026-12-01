@@ -65,6 +65,12 @@ describe('the list', () => {
     expect(text()).toContain('Open the link that factory ui printed');
   });
 
+  it('shouldSayWhenEachRunStartedWaiting', async () => {
+    serve([sheet({ since: '2026-12-01T10:05:00Z' })]);
+    await open();
+    expect(el().querySelector('nav time')!.getAttribute('datetime')).toBe('2026-12-01T10:05:00Z');
+  });
+
   it('shouldListRunsThatCannotBeReadWithTheirReason', async () => {
     const server = serve([sheet()]);
     server.rows.push(row({ id: 'broken', need: null, error: 'state.json is not JSON' }));
@@ -117,6 +123,14 @@ describe('the sheets', () => {
     await open();
     for (const line of ['No criteria results', 'No screenshots', 'Not attacked', 'No confidence score'])
       expect(text()).toContain(line);
+  });
+
+  it('shouldFoldALongGoalUntilAsked', async () => {
+    serve([sheet({ goal: 'word '.repeat(80) })]);
+    await open();
+    expect(el().querySelector('.goal')!.classList).toContain('folded');
+    await press('Show the whole goal');
+    expect(el().querySelector('.goal')!.classList).not.toContain('folded');
   });
 
   it('shouldShowTheScreenshotsOfThisBuild', async () => {

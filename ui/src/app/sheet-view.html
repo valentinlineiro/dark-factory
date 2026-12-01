@@ -3,7 +3,11 @@
   <div class="body">
     <h1>{{ heading() }}</h1>
     <p class="where">{{ s.project }} · run {{ s.id }}</p>
-    <p class="goal">{{ s.goal }}</p>
+    <p class="goal" [class.folded]="s.goal.length > 220 && !unfolded()">{{ s.goal }}</p>
+    @if (s.goal.length > 220) {
+      <button type="button" class="link" [attr.aria-expanded]="unfolded()" (click)="unfolded.set(!unfolded())">
+        {{ unfolded() ? 'Fold the goal' : 'Show the whole goal' }}</button>
+    }
 
     @if (s.failed) {
       <section class="problem">
@@ -31,7 +35,7 @@
       }
       @case ('verdict') {
         <section><h2>How it ended</h2>
-          <p>{{ s.phase === 'shipped' ? 'Shipped ' + s.pushed + ' and deployed.' : s.phase === 'reverted' ? 'Rolled back: the old code is live.' : 'A preview, not shipped.' }}</p>
+          <p>{{ s.phase === 'shipped' ? 'Shipped ' + s.pushed?.slice(0, 7) + ' and deployed.' : s.phase === 'reverted' ? 'Rolled back: the old code is live.' : 'A preview, not shipped.' }}</p>
         </section>
       }
     }

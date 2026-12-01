@@ -16,6 +16,7 @@
         @for (r of waiting(); track r.id) {
           <li><button type="button" [attr.aria-current]="r.id === selected()" (click)="open(r.id)">
             <strong>{{ r.project }}: {{ SHORT[r.need!] }}</strong><span class="clamp">{{ r.goal }}</span>
+            <time [attr.datetime]="r.since">since {{ r.since | date: 'd MMM, HH:mm' }}</time>
           </button></li>
         } @empty { <li class="empty">Nothing is waiting for you.</li> }
       </ul>
