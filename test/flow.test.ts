@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync, cpSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync, cpSync, readdirSync, symlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,9 @@ const git = (cwd: string, ...args: string[]) =>
 function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: boolean; badBaseline?: boolean; title?: string;
   confidence?: number; unready?: boolean;
   /** What the reviewer of the tests finds, one entry per review; 'garbled' is an unusable answer. */
-  reviews?: (string[] | 'garbled')[]; passesToday?: boolean } = {}) {
+  reviews?: (string[] | 'garbled')[]; passesToday?: boolean;
+  /** The test run on today's code: crashes, or leaves a link among its screenshots. */
+  crashedRehearsal?: boolean; linkedShot?: boolean; hours?: number } = {}) {
   let reviews = 0;
   const ships = over.confidence !== undefined;
   const sent: string[] = [];
@@ -39,7 +41,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   const host = (req: ContainerRequest, path: string) => req.mounts.find((m) => m.path === path)!.host;
   const pick = (tool: 'claude' | 'opencode', vendor: string) => [{ tool, model: 'm', vendor }];
   const settings: Settings = {
-    limits: { builds: 3, agentRuns: over.agentRuns ?? 12, hours: 4, stepMinutes: 1 },
+    limits: { builds: 3, agentRuns: over.agentRuns ?? 12, hours: over.hours ?? 4, stepMinutes: 1 },
     roles: { definer: pick('claude', 'anthropic'), builder: pick('claude', ships ? 'google' : 'anthropic'),
       judge: pick('opencode', 'openai'), attacker: pick('claude', 'anthropic') },
   };
@@ -89,6 +91,13 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
       } else if (req.name.endsWith('-e2e')) {
         const rehearsal = host(req, '/results').includes('rehearsal'); // today's code lacks the new behaviour
         const status = (rehearsal ? !over.passesToday : over.broken) ? 'unexpected' : 'expected';
+        if (rehearsal && over.crashedRehearsal) return { code: 3, stdout: '', stderr: 'app never answered', ms: 1, timedOut: false };
+        if (rehearsal && over.linkedShot) {
+          const shots = join(host(req, '/results'), 'shots/ipad');
+          mkdirSync(shots, { recursive: true });
+          writeFileSync(join(shots, 'real.png'), 'png');
+          symlinkSync('/home/agent/login', join(shots, 'login.png'));
+        }
         for (const p of ['ipad', 'phone'])
           writeFileSync(join(host(req, '/results'), `report-${p}.json`),
             JSON.stringify({ suites: [{ specs: ['works', 'later'].map((title) => ({ title, tests: [{ status }] })) }] }));
@@ -237,6 +246,30 @@ test('shouldSayTheTestsWereNotCheckedWhenNoReviewerCanRun', async () => {
   assert.equal(loadState(dir).phase, 'awaiting-approval');
   assert.equal(prompts(s, 'definer').length, 1);
   assert.match(s.said.at(-1)!, /not checked/);
+});
+
+test('shouldKeepLinkedScreenshotsAwayFromTheReviewerOfTheTests', async () => {
+  const s = setup({ linkedShot: true });
+  const dir = await create(s);
+  const reviewer = prompts(s, 'judge')[0];
+  assert.match(reviewer, /shots\/ipad\/real\.png/);
+  assert.doesNotMatch(reviewer, /login\.png/);
+  assert.deepEqual(readdirSync(join(dir, 'out/rehearsal/view/shots/ipad')), ['real.png']);
+});
+
+test('shouldSayTheTestsWereNotCheckedWhenTheyCouldNotRunOnTodaysCode', async () => {
+  const s = setup({ crashedRehearsal: true });
+  await create(s);
+  assert.equal(prompts(s, 'judge').length, 0);
+  assert.match(s.said.at(-1)!, /not checked: the tests could not run/);
+  assert.doesNotMatch(s.said.at(-1)!, /tests fail/);
+});
+
+test('shouldNotStartAReviewerOfTheTestsWhenTheTimeLimitIsSpent', async () => {
+  const s = setup({ hours: 1e-9 });
+  await create(s);
+  assert.equal(prompts(s, 'judge').length, 0);
+  assert.match(s.said.at(-1)!, /not checked: the time limit/);
 });
 
 async function run(s: ReturnType<typeof setup>) {
