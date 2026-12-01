@@ -10,6 +10,7 @@ import { charge, limitReached, newRun, step, type Event, type Limits, type Role,
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 import { attack } from './attack.ts';
 import { rehearse } from './rehearse.ts';
+import { repeated, suspect } from './suspect.ts';
 import { rollback, ship } from './ship.ts';
 import { appendRecord, type Line } from '../adapters/record.ts';
 import type { Remote } from '../adapters/github.ts';
@@ -54,6 +55,9 @@ function apply(dir: string, state: RunState, event: Event): RunState {
   else rmSync(join(dir, 'escalation.md'), { force: true });
   return next;
 }
+
+const entries = (dir: string) =>
+  readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
 
 function charged(dir: string, state: RunState, role: Role, attempts: Attempt[], ms: number): RunState {
   for (const attempt of attempts) log(dir, { kind: 'agent', role, ...attempt });
@@ -169,9 +173,21 @@ async function check(deps: Deps, dir: string, state: RunState): Promise<RunState
   const outcome = await verify(verifyDeps(deps), dir, state, project(dir), list);
   const after = charged(dir, state, 'judge', outcome.attempts, Date.now() - started);
   if ('noTool' in outcome) return apply(dir, after, gaveUp(after, 'judge', outcome.noTool));
-  log(dir, { kind: 'checks', results: outcome.results });
-  writeFileSync(join(dir, 'report.txt'), outcome.report);
-  return apply(dir, after, { type: 'verified', results: outcome.results, report: outcome.report });
+  const { results, report, failedTests } = outcome;
+  const version = sha(join(dir, 'frozen.json'));
+  const candidates = repeated(entries(dir), state.commit!, failedTests, version);
+  log(dir, { kind: 'checks', results, commit: state.commit, failedTests });
+  writeFileSync(join(dir, 'report.txt'), report);
+  const verified: Event = { type: 'verified', results, report };
+  if (!candidates.length || !results.some((r) => r.status === 'fail') || limitReached(after))
+    return apply(dir, after, verified);
+
+  const asked = Date.now();
+  const { verdicts, attempts } = await suspect(verifyDeps(deps), dir, after, candidates);
+  const looked = charged(dir, after, 'judge', attempts, Date.now() - asked);
+  log(dir, { kind: 'suspect', version, titles: candidates, verdicts });
+  const fault = verdicts.filter((v) => v.fault === 'test').map((v) => `"${v.title}": ${v.why}`).join('\n');
+  return apply(dir, looked, fault ? { type: 'suspect', fault, results, report } : verified);
 }
 
 function preview(deps: Deps, dir: string, state: RunState): void {

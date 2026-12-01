@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, read
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { repeated } from '../src/application/suspect.ts';
 import { createRun, approve, drive, answer, verdict, shipNow, rollbackRun, type Deps, type Settings } from '../src/application/steps.ts';
 import { readRecord, summary } from '../src/adapters/record.ts';
 import type { Remote } from '../src/adapters/github.ts';
@@ -18,7 +19,9 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** What the reviewer of the tests finds, one entry per review; 'garbled' is an unusable answer. */
   reviews?: (string[] | 'garbled')[]; passesToday?: boolean;
   /** The test run on today's code: crashes, or leaves a link among its screenshots. */
-  crashedRehearsal?: boolean; linkedShot?: boolean; hours?: number } = {}) {
+  crashedRehearsal?: boolean; linkedShot?: boolean; hours?: number;
+  /** What the judge says of a test that failed twice. */
+  suspect?: 'test' | 'build' | 'garbled' } = {}) {
   let reviews = 0;
   const ships = over.confidence !== undefined;
   const sent: string[] = [];
@@ -72,6 +75,9 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         writeFileSync(join(done, 'criteria.json'), '[{"id":1,"kind":"test","text":"works","testTitle":"works"}]');
         writeFileSync(join(done, 'tests/a.spec.ts'), `test('${over.title ?? 'works'}', () => {})`);
         stdout = '{"status":"defined"}';
+      } else if (req.name.endsWith('-judge') && req.workdir === '/view' && host(req, '/view').includes('suspect')) {
+        stdout = over.suspect === 'garbled' ? 'no idea' : JSON.stringify({ tests: ['works', 'later'].map((title) =>
+          ({ title, fault: over.suspect ?? 'build', why: 'SECRET-WHY' })) });
       } else if (req.name.endsWith('-judge') && req.workdir === '/view') {
         const found = over.reviews?.[Math.min(reviews++, over.reviews.length - 1)] ?? [];
         stdout = found === 'garbled' ? 'no idea' : JSON.stringify({ defects: found });
@@ -271,6 +277,50 @@ test('shouldNotStartAReviewerOfTheTestsWhenTheTimeLimitIsSpent', async () => {
   await create(s);
   assert.equal(prompts(s, 'judge').length, 0);
   assert.match(s.said.at(-1)!, /not checked: the time limit/);
+});
+
+const suspectCalls = (s: ReturnType<typeof setup>) =>
+  s.calls.filter((c) => c.name.endsWith('-judge') && c.mounts.some((m) => m.host.includes('suspect')));
+const builtThrough = async (over: Parameters<typeof setup>[0]) => {
+  const s = setup(over);
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  return { s, dir };
+};
+
+test('shouldStopBuildingWhenTheJudgeBlamesARepeatedlyFailingTest', async () => {
+  const { s, dir } = await builtThrough({ broken: true, suspect: 'test' });
+  assert.equal(loadState(dir).builds, 2);
+  assert.equal(prompts(s, 'builder').length, 2);
+  assert.notEqual(loadState(dir).phase, 'preview');
+  assert.ok(s.logged(dir).some((l) => l.kind === 'suspect'));
+});
+
+test('shouldGoOnBuildingWhenTheJudgeBlamesTheBuild', async () => {
+  const { s, dir } = await builtThrough({ broken: true });
+  assert.deepEqual([loadState(dir).builds, loadState(dir).escalation?.kind], [3, 'builds']);
+  assert.equal(suspectCalls(s).length, 1);
+});
+
+test('shouldGoOnBuildingWhenTheJudgeCannotAnswer', async () => {
+  const { dir } = await builtThrough({ broken: true, suspect: 'garbled' });
+  assert.deepEqual([loadState(dir).builds, loadState(dir).escalation?.kind], [3, 'builds']);
+});
+
+test('shouldKeepTheJudgesReasonFromTheBuilder', async () => {
+  const { s } = await builtThrough({ broken: true });
+  assert.ok(prompts(s, 'builder').every((p) => !p.includes('SECRET-WHY')));
+});
+
+test('shouldNotCountOneCommitCheckedTwiceAsTwoFailures', () => {
+  const entries = [{ kind: 'checks', commit: 'c1', failedTests: ['works'] }];
+  assert.deepEqual(repeated(entries, 'c1', ['works'], 'v1'), []);
+  assert.deepEqual(repeated(entries, 'c2', ['works', 'new'], 'v1'), ['works']);
+  assert.deepEqual(repeated([...entries, { kind: 'checks', commit: 'c2', failedTests: [] }], 'c3', ['works'], 'v1'), []);
+  const judged = [...entries, { kind: 'suspect', version: 'v1', titles: ['works'] }];
+  assert.deepEqual(repeated(judged, 'c2', ['works'], 'v1'), []);
+  assert.deepEqual(repeated(judged, 'c2', ['works'], 'v2'), ['works']);
 });
 
 async function run(s: ReturnType<typeof setup>) {
