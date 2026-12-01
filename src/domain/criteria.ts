@@ -69,6 +69,19 @@ export function parseDefects(v: unknown): string[] {
   return (list as unknown[]).filter(text) as string[];
 }
 
+export interface Suspect { title: string; fault: 'test' | 'build' | 'unsure'; why: string }
+
+export function parseSuspects(v: unknown, titles: string[]): Suspect[] {
+  const list = object(v).tests;
+  need(Array.isArray(list), 'expected a tests list');
+  const by = new Map((list as unknown[]).map((r) => [object(r).title, object(r)]));
+  return titles.map((title) => {
+    const r = by.get(title);
+    return { title, fault: r?.fault === 'test' || r?.fault === 'build' ? r.fault : 'unsure',
+      why: text(r?.why) ? r!.why as string : 'no reason given' };
+  });
+}
+
 export function parseDefiner(v: unknown): { status: 'defined' } | { status: 'asked'; question: string } {
   const o = object(v);
   if (o.status === 'defined') return { status: 'defined' };

@@ -2,14 +2,14 @@
 
 export type Role = 'definer' | 'builder' | 'judge' | 'attacker';
 export type Phase = 'defining' | 'awaiting-approval' | 'building' | 'verifying' | 'preview' | 'escalated'
-  | 'attacking' | 'shipping' | 'shipped' | 'reverted';
+  | 'fixing' | 'attacking' | 'shipping' | 'shipped' | 'reverted';
 export type Status = 'pass' | 'fail' | 'unsure';
 
 export interface Limits { builds: number; agentRuns: number; hours: number }
 export interface CriterionResult { id: number; status: Status; evidence: string; ruledByUser?: boolean }
 export interface Escalation {
   stuck: Role | 'ship';
-  kind: 'question' | 'blocked' | 'builds' | 'unsure' | 'limit' | 'no-tool' | 'protected' | 'confidence' | 'ship';
+  kind: 'question' | 'blocked' | 'builds' | 'unsure' | 'limit' | 'no-tool' | 'protected' | 'confidence' | 'ship' | 'faulty-test' | 'fix-refused';
   question: string;
   progress: string;
 }
@@ -20,6 +20,7 @@ export interface RunState {
   commit: string | null; builderVendor: string | null; results: CriterionResult[];
   note: string | null; // failure report or user's answer, for the next agent run
   escalation: Escalation | null;
+  fault: string | null; // why a locked test is thought faulty; never part of note, which the builder reads
   threshold: number | null; // null: this project does not ship
   confidence: number | null;
   pushed: string | null; // the commit sent to the remote, recorded before pushing
@@ -34,6 +35,10 @@ export type Event =
   | { type: 'built'; commit: string; vendor: string }
   | { type: 'buildFailed'; report: string }
   | { type: 'verified'; results: CriterionResult[]; report: string }
+  | { type: 'suspect'; fault: string; results?: CriterionResult[]; report?: string }
+  | { type: 'fixProposed'; question: string }
+  | { type: 'fixRefused'; reason: string }
+  | { type: 'fixApproved' }
   | { type: 'noTool'; role: Role; reason: string }
   | { type: 'limit'; role: Role; reason: string }
   | { type: 'answered'; text: string; addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'> }
@@ -57,7 +62,7 @@ export function newRun(id: string, goal: string, repo: string, baseCommit: strin
     builds: 0, buildAllowance: limits.builds, agentRuns: 0, maxAgentRuns: limits.agentRuns,
     activeMs: 0, maxMs: limits.hours * HOUR,
     commit: null, builderVendor: null, results: [], note: null, escalation: null,
-    threshold, confidence: null, pushed: null, sent: false, decidedBy: null,
+    fault: null, threshold, confidence: null, pushed: null, sent: false, decidedBy: null,
   };
 }
 
@@ -122,6 +127,13 @@ function answered(state: RunState, event: Event & { type: 'answered' }): RunStat
   if (stuck === 'ship') throw new InvalidTransition('shipping stopped: only `factory ship` can resume it');
   const note = [state.note, `The user says: ${event.text}`].filter(Boolean).join('\n\n');
   const resumed: RunState = { ...state, note, phase: phaseOf[stuck], escalation: null };
+  if (kind === 'faulty-test' || kind === 'fix-refused') {
+    if (event.rulings) throw new InvalidTransition('nothing here is waiting for a ruling');
+    return {
+      ...resumed, phase: 'building', fault: null, buildAllowance: Math.max(state.buildAllowance, state.builds + 1),
+      maxAgentRuns: state.maxAgentRuns + (event.addRuns ?? 0), maxMs: state.maxMs + (event.addHours ?? 0) * HOUR,
+    };
+  }
 
   if (event.rulings) {
     if (kind !== 'unsure') throw new InvalidTransition('nothing here is waiting for a ruling');
@@ -160,9 +172,31 @@ export function step(state: RunState, event: Event): RunState {
       require('awaiting-approval');
       return { ...state, phase: 'building', note: null };
     case 'redefine':
-      require('awaiting-approval', 'building', 'verifying', 'attacking', 'escalated');
+      require('awaiting-approval', 'building', 'verifying', 'fixing', 'attacking', 'escalated');
       if (state.pushed) throw new InvalidTransition('this run has already pushed');
-      return { ...state, phase: 'defining', note: event.note, results: [], escalation: null };
+      return { ...state, phase: 'defining', note: event.note, results: [], fault: null, escalation: null };
+    case 'suspect':
+      if (event.results) {
+        require('verifying');
+        return { ...state, phase: 'fixing', results: event.results, note: event.report ?? null, fault: event.fault };
+      }
+      require('escalated');
+      if (!state.commit || state.pushed || state.escalation!.stuck === 'ship')
+        throw new InvalidTransition('there is no unshipped build to recheck');
+      // Otherwise a redefinition the user asked for would be dropped and the old criteria passed.
+      if (state.escalation!.stuck === 'definer' && !['faulty-test', 'fix-refused'].includes(state.escalation!.kind))
+        throw new InvalidTransition('the definition of done is being rewritten: answer that first');
+      return { ...state, phase: 'fixing', fault: event.fault, escalation: null };
+    case 'fixProposed':
+      require('fixing');
+      return escalate(state, 'definer', 'faulty-test', event.question);
+    case 'fixRefused':
+      require('fixing');
+      return escalate(state, 'definer', 'fix-refused', `No usable fix for the suspected test: ${event.reason}\n\n${state.fault}`);
+    case 'fixApproved':
+      require('escalated');
+      if (state.escalation!.kind !== 'faulty-test') throw new InvalidTransition('no fix is waiting for approval');
+      return { ...state, phase: 'verifying', results: [], note: null, fault: null, escalation: null };
     case 'asked':
       require(phaseOf[event.role]);
       return escalate(state, event.role, event.role === 'builder' ? 'blocked' : 'question', event.question);

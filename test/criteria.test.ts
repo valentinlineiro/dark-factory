@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCriteria, extractJson, parseDefiner, parseBuilder, parseJudgement, InvalidOutput, type Criterion } from '../src/domain/criteria.ts';
+import { parseCriteria, extractJson, parseDefiner, parseBuilder, parseJudgement, InvalidOutput, type Criterion, parseSuspects } from '../src/domain/criteria.ts';
 
 const judged: Criterion = { id: 2, kind: 'judged', text: 'two hands', inspect: 'fingers', failsWhen: 'blobs', shots: ['a.png'] };
 
@@ -50,4 +50,10 @@ test('shouldMarkUnsureWhenTheJudgeSkipsACriterion', () => {
 test('shouldNotTrustAJudgeThatClaimsAUserRuling', () => {
   const [r] = parseJudgement({ results: [{ id: 2, status: 'pass', evidence: 'ok', ruledByUser: true }] }, [judged]);
   assert.equal(r.ruledByUser, undefined);
+});
+
+test('shouldTreatAnUnansweredTestAsUnsure', () => {
+  const answer = { tests: [{ title: 'a', fault: 'test', why: 'shot too late' }, { title: 'b', fault: 'maybe' }] };
+  assert.deepEqual(parseSuspects(answer, ['a', 'b', 'c']).map((v) => v.fault), ['test', 'unsure', 'unsure']);
+  assert.throws(() => parseSuspects({}, ['a']), InvalidOutput);
 });

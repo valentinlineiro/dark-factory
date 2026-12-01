@@ -7,12 +7,13 @@ import { prepareHome } from './adapters/tools.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
 import { runDir } from './adapters/store.ts';
-import { answer, approve, createRun, drive, rollbackRun, shipNow, verdict, type Deps } from './application/steps.ts';
+import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
 factory approve <run>
 factory run <run>
 factory answer <run> "<text>" [--add-runs N] [--add-hours H] [--rule ID=pass|fail]... [--redefine]
+factory fix-test <run> "<what is wrong>"
 factory verdict <run> yes|no
 factory ship <run>
 factory rollback <run>
@@ -62,6 +63,7 @@ async function main(): Promise<void> {
       });
       break;
     }
+    case 'fix-test': await fixTest(deps, runDir(root, need(first)), need(second)); break;
     case 'ship': await shipNow(deps, runDir(root, need(first))); break;
     case 'rollback': await rollbackRun(deps, runDir(root, need(first))); break;
     case 'record': console.table(summary(readRecord(root))); break;

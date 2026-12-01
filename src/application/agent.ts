@@ -29,13 +29,14 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
   let reason = picks.length ? 'no attempts allowed' : `no tool for the ${req.role} outside vendor ${req.excludeVendor}`;
 
   for (const { tool, model, vendor } of picks) {
+    let rejected = ''; // why this tool's last answer was unusable: without it the retry repeats the mistake
     for (let tries = 0; tries < 2 && attempts.length < max; tries++) {
       const home = deps.home(tool);
       let result;
       try {
         result = await deps.run({
           name: `df-${req.runId}-${req.role}`,
-          argv: toolCommand(tool, model, req.prompt, req.images, req.role === 'judge' || req.role === 'attacker' ? 'read' : 'write'),
+          argv: toolCommand(tool, model, req.prompt + rejected, req.images, req.role === 'judge' || req.role === 'attacker' ? 'read' : 'write'),
           mounts: [...req.mounts, { host: home.path, path: '/home/agent', readOnly: false }],
           workdir: req.workdir,
           timeoutMs: req.timeoutMs,
@@ -50,6 +51,7 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
           return { ok: true, value: req.parse(extractJson(result.stdout)), vendor, attempts };
         } catch (e) {
           attempt.error = `unusable answer: ${(e as Error).message}`;
+          rejected = `\n\nYour previous answer was rejected: ${(e as Error).message}. Answer again, with that fixed.`;
           attempt.answer = result.stdout.slice(-100_000); // kept in the run log: without it a rejection cannot be explained
         }
       } else {
