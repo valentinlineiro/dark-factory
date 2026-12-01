@@ -64,6 +64,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
       let stdout = '', code = 0;
       if (over.badBaseline && req.argv.join(' ').includes('npm test')) code = 1;
       if (req.name.endsWith('-definer')) {
+        if (over.hours !== undefined) await new Promise((r) => setTimeout(r, 5)); // so that some time is surely charged
         const done = host(req, '/done');
         mkdirSync(join(done, 'tests'), { recursive: true });
         if (!existsSync(join(done, 'done.md'))) writeFileSync(join(done, 'done.md'), '1. works');
