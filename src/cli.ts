@@ -1,34 +1,37 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runContainer, removeContainer } from './adapters/docker.ts';
 import { prepareHome } from './adapters/tools.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
 import { popup, printable } from './adapters/notify.ts';
-import { runDir } from './adapters/store.ts';
+import { loadState, runDir } from './adapters/store.ts';
+import { takeLock } from './adapters/lock.ts';
+import { OPTIONS } from './cli-options.ts';
+import { randomBytes } from 'node:crypto';
+import { createServer } from './web/server.ts';
+import { starter } from './web/start.ts';
 import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
-factory approve <run>
+factory approve <run> [--run]
 factory run <run>
 factory answer <run> "<text>" [--add-runs N] [--add-hours H] [--rule ID=pass|fail]... [--redefine]
 factory fix-test <run> "<what is wrong>"
 factory verdict <run> yes|no
 factory ship <run>
 factory rollback <run>
-factory record`;
+factory record
+factory ui [--port 4300]`;
 
 class Usage extends Error {}
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: {
-      project: { type: 'string' }, 'add-runs': { type: 'string' }, 'add-hours': { type: 'string' },
-      rule: { type: 'string', multiple: true }, redefine: { type: 'boolean' },
-    },
+    options: OPTIONS,
   });
   const [command, first, second] = positionals;
   const root = resolve(new URL('..', import.meta.url).pathname);
@@ -50,9 +53,17 @@ async function main(): Promise<void> {
     return Number(value);
   };
 
-  switch (command) {
+  // Every command that changes a run holds it; `new` takes it once the run exists.
+  const holds = ['approve', 'run', 'answer', 'fix-test', 'ship', 'rollback', 'verdict'].includes(command!);
+  const release = holds && existsSync(runDir(root, need(first))) ? takeLock(runDir(root, first!)) : () => {};
+  try { switch (command) {
     case 'new': await createRun(deps, need(first), need(second), values.project); break;
-    case 'approve': await approve(deps, runDir(root, need(first))); break;
+    case 'approve': {
+      const dir = runDir(root, need(first));
+      await approve(deps, dir);
+      if (values.run && ['building', 'verifying'].includes(loadState(dir).phase)) await drive(deps, dir);
+      break;
+    }
     case 'run': await drive(deps, runDir(root, need(first))); break;
     case 'answer': {
       const rulings = values.rule && Object.fromEntries(values.rule.map((rule) => {
@@ -68,13 +79,24 @@ async function main(): Promise<void> {
     case 'fix-test': await fixTest(deps, runDir(root, need(first)), need(second)); break;
     case 'ship': await shipNow(deps, runDir(root, need(first))); break;
     case 'rollback': await rollbackRun(deps, runDir(root, need(first))); break;
+    case 'ui': {
+      const port = number(values.port) ?? 4300;
+      const token = randomBytes(32).toString('hex');
+      const server = createServer({ root, token, start: starter(root), dist: join(root, 'ui/dist/browser') });
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, '127.0.0.1', resolve);
+      });
+      console.log(`The factory's page: http://127.0.0.1:${port}/#k=${token}\nThe link is the key: do not share it. Ctrl-C stops the page, not the runs.`);
+      break;
+    }
     case 'record': console.table(summary(readRecord(root))); break;
     case 'verdict':
       if (second !== 'yes' && second !== 'no') throw new Usage(USAGE);
       verdict(deps, runDir(root, need(first)), second);
       break;
     default: throw new Usage(USAGE);
-  }
+  } } finally { release(); }
 }
 
 main().catch((error) => {

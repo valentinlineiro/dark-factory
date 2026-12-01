@@ -1,0 +1,106 @@
+// The page's server. It can start a push to production and containers on this PC may reach it,
+// so every API request needs the token and the Host must be this machine's own.
+import * as http from 'node:http';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
+import { extname, join, normalize, sep } from 'node:path';
+import { rows, sheet, shotPath } from '../application/sheet.ts';
+import { runDir } from '../adapters/store.ts';
+import { ACTIONS, decide, Refused } from './actions.ts';
+
+/** Starts a command on a run as its own process and calls exit when it ends. */
+export type Start = (id: string, action: string, args: string[], exit: () => void) => void;
+export interface Options { root: string; token: string; start: Start; dist: string }
+
+const HEADERS = {
+  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; " +
+    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store',
+};
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
+  '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff',
+};
+
+const send = (res: http.ServerResponse, status: number, body: string | Buffer, type = 'text/plain; charset=utf-8') => {
+  res.writeHead(status, { ...HEADERS, 'content-type': type });
+  res.end(body);
+};
+export const sendJson = (res: http.ServerResponse, status: number, value: unknown) =>
+  send(res, status, JSON.stringify(value), 'application/json');
+
+const matches = (given: unknown, token: string) =>
+  typeof given === 'string' && Buffer.byteLength(given) === Buffer.byteLength(token) &&
+  timingSafeEqual(Buffer.from(given), Buffer.from(token));
+
+function api(options: Options, res: http.ServerResponse, parts: string[]): void {
+  const [runs, id, shots, viewport, name] = parts;
+  if (runs !== 'runs') return send(res, 404, 'not found');
+  if (id === undefined) return sendJson(res, 200, rows(options.root));
+  if (shots === undefined) return sendJson(res, 200, sheet(options.root, id));
+  if (shots !== 'shots' || parts.length !== 5) return send(res, 404, 'not found');
+  send(res, 200, readFileSync(shotPath(runDir(options.root, id), viewport!, name!)), 'image/png');
+}
+
+function page(dist: string, res: http.ServerResponse, path: string): void {
+  const index = join(dist, 'index.html');
+  if (!existsSync(index))
+    return send(res, 503, 'The page is not built. Run: npm --prefix ui ci && npm --prefix ui run build');
+  const wanted = join(dist, normalize(path));
+  const inside = wanted.startsWith(dist + sep) && existsSync(wanted) && lstatSync(wanted).isFile();
+  const file = inside ? wanted : index;
+  send(res, 200, readFileSync(file), TYPES[extname(file)] ?? 'application/octet-stream');
+}
+
+const LIMIT = 64 * 1024;
+
+async function body(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size <= LIMIT) chunks.push(chunk); // read to the end so that the refusal can be delivered
+  }
+  if (size > LIMIT) throw new Refused(400, 'too long');
+  let value: unknown;
+  try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new Refused(400, 'not JSON'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Refused(400, 'not an object');
+  return value as Record<string, unknown>;
+}
+
+export function createServer(options: Options): http.Server {
+  const starting = new Set<string>(); // started here and not yet ended: the run's own lock may not exist yet
+  async function act(req: http.IncomingMessage, res: http.ServerResponse, parts: string[]): Promise<void> {
+    const [runs, id, action] = parts;
+    if (runs !== 'runs' || parts.length !== 3 || !Object.hasOwn(ACTIONS, action!)) return send(res, 404, 'not found');
+    const given = await body(req);
+    // No await from here to the start: two clicks cannot both pass.
+    if (starting.has(id!)) throw new Refused(409, 'an action on this run is already starting');
+    const argv = decide(options.root, id!, action!, given);
+    if (argv) {
+      starting.add(id!);
+      try { options.start(id!, action!, argv, () => starting.delete(id!)); } catch {
+        starting.delete(id!); // nothing runs, so nothing will ever say it ended
+        throw new Refused(500, 'the command could not be started');
+      }
+    }
+    sendJson(res, 202, { started: true });
+  }
+  const server = http.createServer(async (req, res) => {
+    const { port } = server.address() as { port: number };
+    // A page on another site that resolves its own name to 127.0.0.1 arrives with that name.
+    if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host ?? '')) return send(res, 403, 'forbidden');
+    try {
+      const raw = (req.url ?? '/').split('?')[0]!;
+      if (!raw.startsWith('/api/')) return page(options.dist, res, decodeURIComponent(raw));
+      if (!matches(req.headers['x-factory-token'], options.token)) return send(res, 401, 'the link has no valid key');
+      const parts = raw.slice('/api/'.length).split('/').map(decodeURIComponent);
+      if (req.method === 'POST') await act(req, res, parts);
+      else api(options, res, parts);
+    } catch (error) {
+      if (error instanceof Refused) return sendJson(res, error.status, { reason: error.message });
+      send(res, 404, 'not found'); // a bad id, a link, a missing or unreadable file: say nothing more
+    }
+  });
+  return server;
+}

@@ -1,0 +1,57 @@
+<header>
+  <strong>dark-factory</strong>
+  <span>{{ waiting().length ? 'Needs you: ' + waiting().length : 'Nothing needs you' }}</span>
+</header>
+
+@if (state() === 'unauthorized') {
+  <p class="banner" role="alert">This tab has no valid key. Open the link that factory ui printed.</p>
+} @else {
+  @if (state() === 'unreachable') {
+    <p class="banner" role="alert">The factory cannot be reached, so what you see may be old. Is factory ui still running?</p>
+  }
+  <div class="layout">
+    <nav aria-label="Runs">
+      <h2>Waiting on you</h2>
+      <ul>
+        @for (r of waiting(); track r.id) {
+          <li><button type="button" [attr.aria-current]="r.id === selected()" (click)="open(r.id)">
+            <strong>{{ r.project }}: {{ SHORT[r.need!] }}</strong><span class="clamp">{{ r.goal }}</span>
+            <time [attr.datetime]="r.since">since {{ r.since | date: 'd MMM, HH:mm' }}</time>
+          </button></li>
+        } @empty { <li class="empty">Nothing is waiting for you.</li> }
+      </ul>
+      @if (working().length) {
+        <h2>Working</h2>
+        <ul>
+          @for (r of working(); track r.id) {
+            <li><button type="button" [attr.aria-current]="r.id === selected()" (click)="open(r.id)">
+              <strong>{{ r.project || r.id }}</strong><span>{{ r.progress ?? 'Starting.' }}</span>
+            </button></li>
+          }
+        </ul>
+      }
+      @if (broken().length) {
+        <h2>Cannot be read</h2>
+        <ul>@for (r of broken(); track r.id) { <li class="broken"><strong>{{ r.id }}</strong><span>{{ r.error }}</span></li> }</ul>
+      }
+      @if (aside().length) {
+        <button type="button" class="link" [attr.aria-expanded]="showAside()" (click)="showAside.set(!showAside())">Set aside ({{ aside().length }})</button>
+        @if (showAside()) {
+          <ul>@for (r of aside(); track r.id) {
+            <li><button type="button" [attr.aria-current]="r.id === selected()" (click)="open(r.id)">
+              <strong>{{ r.project || r.id }}</strong><span class="clamp">{{ r.goal }}</span></button></li>
+          }</ul>
+        }
+      }
+    </nav>
+    <main>
+      @if (sheet(); as s) {
+        <app-sheet [sheet]="s" [stale]="state() === 'unreachable'" (acted)="refresh()" />
+      } @else {
+        <div class="sheet blank">
+          <p>{{ state() === 'loading' ? 'Reading the runs…' : 'Nothing is waiting for you. A pop-up will tell you when that changes.' }}</p>
+        </div>
+      }
+    </main>
+  </div>
+}

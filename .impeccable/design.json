@@ -1,0 +1,297 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T15:19:53+00:00",
+  "title": "Design System: dark-factory",
+  "extensions": {
+    "colorMeta": {
+      "ink": {
+        "role": "primary",
+        "displayName": "Press Black",
+        "canonical": "#111",
+        "tonalRamp": [
+          "oklch(15% 0.0 0)",
+          "oklch(26% 0 0)",
+          "oklch(37% 0 0)",
+          "oklch(48% 0 0)",
+          "oklch(60% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0.0 0)"
+        ]
+      },
+      "note": {
+        "role": "secondary",
+        "displayName": "Proofreader's Red",
+        "canonical": "#c8102e",
+        "tonalRamp": [
+          "oklch(15% 0.1 23)",
+          "oklch(26% 0.2 23)",
+          "oklch(37% 0.2 23)",
+          "oklch(48% 0.2 23)",
+          "oklch(60% 0.2 23)",
+          "oklch(72% 0.2 23)",
+          "oklch(84% 0.2 23)",
+          "oklch(95% 0.1 23)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Sheet White",
+        "canonical": "#fdfdfb",
+        "tonalRamp": [
+          "oklch(15% 0.002 106)",
+          "oklch(26% 0.003 106)",
+          "oklch(37% 0.003 106)",
+          "oklch(48% 0.003 106)",
+          "oklch(60% 0.003 106)",
+          "oklch(72% 0.003 106)",
+          "oklch(84% 0.003 106)",
+          "oklch(95% 0.002 106)"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Table Grey",
+        "canonical": "#e4e6e8",
+        "tonalRamp": [
+          "oklch(15% 0.002 248)",
+          "oklch(26% 0.004 248)",
+          "oklch(37% 0.004 248)",
+          "oklch(48% 0.004 248)",
+          "oklch(60% 0.004 248)",
+          "oklch(72% 0.004 248)",
+          "oklch(84% 0.004 248)",
+          "oklch(95% 0.002 248)"
+        ]
+      },
+      "quiet": {
+        "role": "neutral",
+        "displayName": "Faded Type",
+        "canonical": "#4a4d52",
+        "tonalRamp": [
+          "oklch(15% 0.004 260)",
+          "oklch(26% 0.009 260)",
+          "oklch(37% 0.009 260)",
+          "oklch(48% 0.009 260)",
+          "oklch(60% 0.009 260)",
+          "oklch(72% 0.009 260)",
+          "oklch(84% 0.009 260)",
+          "oklch(95% 0.004 260)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#cfd1d4",
+        "tonalRamp": [
+          "oklch(15% 0.003 260)",
+          "oklch(26% 0.005 260)",
+          "oklch(37% 0.005 260)",
+          "oklch(48% 0.005 260)",
+          "oklch(60% 0.005 260)",
+          "oklch(72% 0.005 260)",
+          "oklch(84% 0.005 260)",
+          "oklch(95% 0.003 260)"
+        ]
+      },
+      "ground-hover": {
+        "role": "neutral",
+        "displayName": "Pressed Grey",
+        "canonical": "#d6d9dc",
+        "tonalRamp": [
+          "oklch(15% 0.003 248)",
+          "oklch(26% 0.006 248)",
+          "oklch(37% 0.006 248)",
+          "oklch(48% 0.006 248)",
+          "oklch(60% 0.006 248)",
+          "oklch(72% 0.006 248)",
+          "oklch(84% 0.006 248)",
+          "oklch(95% 0.003 248)"
+        ]
+      },
+      "ink-hover": {
+        "role": "neutral",
+        "displayName": "Soft Black",
+        "canonical": "#333",
+        "tonalRamp": [
+          "oklch(15% 0.0 0)",
+          "oklch(26% 0 0)",
+          "oklch(37% 0 0)",
+          "oklch(48% 0 0)",
+          "oklch(60% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0.0 0)"
+        ]
+      },
+      "field": {
+        "role": "neutral",
+        "displayName": "Field White",
+        "canonical": "#fff",
+        "tonalRamp": [
+          "oklch(15% 0.0 0)",
+          "oklch(26% 0 0)",
+          "oklch(37% 0 0)",
+          "oklch(48% 0 0)",
+          "oklch(60% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0.0 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The decision, one per sheet."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Product name in the header."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Goal, criteria, notes."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Form labels and legends."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Evidence, captions, metadata."
+      },
+      "sign": {
+        "displayName": "Sign",
+        "purpose": "Sign-off and dialog buttons."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": [
+      {
+        "name": "margin-stacks",
+        "value": "1100px"
+      },
+      {
+        "name": "list-stacks",
+        "value": "760px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary sign-off",
+      "kind": "button",
+      "description": "The affirmative decision, one per state.",
+      "html": "<button class=\"ds-sign ds-primary\">Ship</button>",
+      "css": ".ds-sign { font-family: 'Libre Franklin', sans-serif; color: var(--ink, #111); font-weight: 900; font-size: 1.125rem; padding: 0.8rem 1rem; border: 4px solid var(--ink, #111); border-radius: 0; background: var(--paper, #fdfdfb); cursor: pointer; } .ds-sign:disabled { opacity: 0.45; cursor: default; } .ds-sign:focus-visible { outline: 3px solid var(--ink, #111); outline-offset: 2px; } .ds-primary { background: var(--ink, #111); color: var(--paper, #fdfdfb); } .ds-primary:hover:not(:disabled) { background: #333; }",
+      "refersTo": "button-primary"
+    },
+    {
+      "name": "Secondary sign-off",
+      "kind": "button",
+      "description": "The other way out of a decision.",
+      "html": "<button class=\"ds-sign\">Send back</button>",
+      "css": ".ds-sign { font-family: 'Libre Franklin', sans-serif; color: var(--ink, #111); font-weight: 900; font-size: 1.125rem; padding: 0.8rem 1rem; border: 4px solid var(--ink, #111); border-radius: 0; background: var(--paper, #fdfdfb); cursor: pointer; } .ds-sign:disabled { opacity: 0.45; cursor: default; } .ds-sign:focus-visible { outline: 3px solid var(--ink, #111); outline-offset: 2px; } .ds-sign:hover:not(:disabled) { background: var(--ground, #e4e6e8); }",
+      "refersTo": "button-sign"
+    },
+    {
+      "name": "Quiet link button",
+      "kind": "button",
+      "description": "Folding and setting aside.",
+      "html": "<button class=\"ds-link\">Set aside</button>",
+      "css": ".ds-link { font-family: 'Libre Franklin', sans-serif; color: var(--ink, #111); font-weight: 600; font-size: 0.875rem; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .ds-link:focus-visible { outline: 3px solid var(--ink, #111); outline-offset: 2px; }"
+    },
+    {
+      "name": "Answer field",
+      "kind": "input",
+      "description": "Words sent back to the factory.",
+      "html": "<label class=\"ds-label\">Your answer<textarea class=\"ds-field\" rows=\"4\"></textarea></label>",
+      "css": ".ds-label { font-family: 'Libre Franklin', sans-serif; color: var(--ink, #111); display: block; font-weight: 600; font-size: 0.875rem; } .ds-field { display: block; width: 100%; margin-top: 0.25rem; font: 400 1rem 'Libre Franklin', sans-serif; border: 2px solid var(--ink, #111); border-radius: 0; background: #fff; padding: 0.5rem; } .ds-field:focus-visible { outline: 3px solid var(--ink, #111); outline-offset: 2px; }",
+      "refersTo": "field"
+    },
+    {
+      "name": "Run list item",
+      "kind": "nav",
+      "description": "A run in the list; the open one is white.",
+      "html": "<button class=\"ds-run\" aria-current=\"true\"><strong>piano-coach: ship?</strong><span>While the demo plays, the lit keys must change with the sound.</span><span>since 1 Dec, 13:56</span></button>",
+      "css": ".ds-run { font-family: 'Libre Franklin', sans-serif; color: var(--ink, #111); display: grid; gap: 0.15rem; width: 100%; text-align: left; border: 0; background: transparent; padding: 0.6rem 0.75rem; font-size: 1rem; cursor: pointer; } .ds-run strong { font-weight: 900; } .ds-run span { color: var(--quiet, #4a4d52); font-size: 0.875rem; } .ds-run:hover { background: #d6d9dc; } .ds-run[aria-current='true'] { background: var(--paper, #fdfdfb); } .ds-run:focus-visible { outline: 3px solid var(--ink, #111); outline-offset: 2px; }",
+      "refersTo": "run-item"
+    },
+    {
+      "name": "Margin notes",
+      "kind": "custom",
+      "description": "Red notes behind the margin rule.",
+      "html": "<aside class=\"ds-margin\"><p>2 of 5 attack tests failed.</p><p>No confidence score.</p></aside>",
+      "css": ".ds-margin { font-family: 'Libre Franklin', sans-serif; border-left: 5px solid var(--note, #c8102e); padding-left: 1.5rem; color: var(--note, #c8102e); font-weight: 600; display: grid; gap: 0.75rem; }"
+    },
+    {
+      "name": "Criteria list",
+      "kind": "custom",
+      "description": "Numbered criteria with results as words.",
+      "html": "<ol class=\"ds-criteria\"><li><span>The demo ends when the last note ends.</span> <strong>passes</strong><small>passed on ipad and phone</small></li><li><span>Key labels stay readable.</span> <strong class=\"ds-open\">not checked</strong></li></ol>",
+      "css": ".ds-criteria { font-family: 'Libre Franklin', sans-serif; color: var(--ink, #111); padding-left: 1.5rem; } .ds-criteria li { padding: 0.5rem 0; border-bottom: 1px solid var(--rule, #cfd1d4); max-width: 70ch; } .ds-criteria strong { font-weight: 900; margin-left: 0.5rem; } .ds-criteria .ds-open { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; } .ds-criteria small { display: block; color: var(--quiet, #4a4d52); font-size: 0.8125rem; }"
+    },
+    {
+      "name": "Connection banner",
+      "kind": "custom",
+      "description": "A lost connection or invalid key.",
+      "html": "<p class=\"ds-banner\" role=\"alert\">The factory cannot be reached, so what you see may be old.</p>",
+      "css": ".ds-banner { font-family: 'Libre Franklin', sans-serif; padding: 0.75rem 1rem; background: var(--ink, #111); color: var(--paper, #fdfdfb); font-weight: 600; }",
+      "refersTo": "banner"
+    },
+    {
+      "name": "Confirm dialog",
+      "kind": "custom",
+      "description": "The second step before anything reaches production.",
+      "html": "<div class=\"ds-dialog\"><p>Ship piano-coach: push commit 65b119c69550 to main, which deploys it.</p><button class=\"ds-yes\">Yes, ship</button><button>Cancel</button></div>",
+      "css": ".ds-dialog { font-family: 'Libre Franklin', sans-serif; color: var(--ink, #111); max-width: 28rem; border: 4px solid var(--ink, #111); padding: 1.5rem; background: var(--paper, #fdfdfb); font-weight: 600; } .ds-dialog p { margin: 0 0 1rem; } .ds-dialog button { font-family: 'Libre Franklin', sans-serif; color: var(--ink, #111); font-weight: 900; font-size: 1.125rem; padding: 0.8rem 1rem; margin-right: 0.75rem; border: 4px solid var(--ink, #111); background: var(--paper, #fdfdfb); cursor: pointer; } .ds-dialog .ds-yes { background: var(--ink, #111); color: var(--paper, #fdfdfb); } .ds-dialog button:focus-visible { outline: 3px solid var(--ink, #111); outline-offset: 2px; }",
+      "refersTo": "dialog"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Proof Sheet",
+    "overview": "A change is a printer's proof: one white sheet on a grey table, set in black type, read top to bottom, annotated in the margin and signed off. The page serves one expert who arrives because a decision is waiting, so the decision is the heading, the evidence runs under it, and what is open or unchecked sits in the margin beside the sign-off.\n\nThe material is flat ink on paper. Hierarchy comes from weight (400 against 900), size, rules and position. The build has no shadows, no rounded corners, no icons and no animation. Dense text is expected and is allowed to run long.\n\nThis is not a CI dashboard of cards and badges.",
+    "keyCharacteristics": [
+      "One sheet per decision, with a margin column for notes and sign-off.",
+      "Black type in one family; red only for what is noted in the margin.",
+      "Square corners, solid borders, flat surfaces.",
+      "Results written as words, never as coloured dots or badges."
+    ],
+    "rules": [
+      {
+        "name": "The Red Margin Rule",
+        "body": "Red belongs to what is noted in the margin. Buttons, headings, links and criterion results stay black.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Headings, labels and buttons are written as sentences, with no uppercase or tracked styling.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Sheet Rule",
+        "body": "The sheet is the single raised surface of a page. Its sections are separated by space and hairlines, not nested boxes.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do put the decision in the heading and the sign-off in the margin.",
+      "Do keep red to margin notes and the margin rule (The Red Margin Rule).",
+      "Do write results as words and underline the ones that are not a pass.",
+      "Do say when something was not checked or not recorded.",
+      "Do give anything that pushes or deploys a second step that names the commit and branch."
+    ],
+    "donts": [
+      "Don't build a CI dashboard of cards and badges.",
+      "Don't round corners or add shadows.",
+      "Don't signal state by colour alone.",
+      "Don't repeat the margin rule as a decorative side stripe on other boxes."
+    ]
+  }
+}

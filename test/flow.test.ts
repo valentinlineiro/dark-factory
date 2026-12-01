@@ -8,6 +8,7 @@ import { proposalError, repeated, testsDiff } from '../src/application/suspect.t
 import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, reporter, type Deps, type Settings } from '../src/application/steps.ts';
 import { readRecord, summary } from '../src/adapters/record.ts';
 import type { Remote } from '../src/adapters/github.ts';
+import { holder } from '../src/adapters/lock.ts';
 import { hashTree, loadState } from '../src/adapters/store.ts';
 import type { ContainerRequest } from '../src/adapters/docker.ts';
 
@@ -621,4 +622,17 @@ test('shouldRefuseAProcessorCountThatIsNotAWholeNumber', async () => {
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), cpus }));
     await assert.rejects(create(s), /cpus must be a whole number from 1/);
   }
+});
+
+test('shouldHoldTheRunWhileItIsBeingCreated', async () => {
+  const s = setup();
+  const run = s.deps.run;
+  let held: number | null = null;
+  s.deps.run = (req) => {
+    if (req.name.endsWith('-definer')) held = holder(join(s.root, 'runs', req.name.slice(3, -8)));
+    return run(req);
+  };
+  const dir = await create(s);
+  assert.equal(held, process.pid);
+  assert.equal(holder(dir), null);
 });

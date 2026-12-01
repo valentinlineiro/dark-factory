@@ -1,0 +1,16 @@
+// What the server sends the page. No imports: the Angular app compiles this file too.
+export type Need = 'approval' | 'answer' | 'ship' | 'test-fix' | 'stopped-ship' | 'verdict' | 'resume';
+export type CriterionStatus = 'pass' | 'fail' | 'unsure';
+
+export interface Row {
+  id: string; project: string; goal: string; need: Need | null; busy: boolean;
+  since: string; progress: string | null; aside: boolean; error?: string;
+}
+export interface Sheet extends Row {
+  version: string; phase: string; stopKind: string | null; question: string | null;
+  confidence: number | null; threshold: number | null; commit: string | null; pushed: string | null;
+  branch: string | null; done: string | null; sketch: string | null; rehearsal: string | null; diff: string | null;
+  criteria: { id: number; kind: string; text: string; status: CriterionStatus | null; evidence: string | null }[];
+  attack: { notes: string; protected: string[]; confidence: number | null } | null;
+  shots: { viewport: string; name: string }[]; output: string | null; failed: string | null;
+}

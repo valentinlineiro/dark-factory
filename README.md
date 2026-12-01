@@ -41,6 +41,15 @@ Before asking you to approve, the factory runs the new tests on today's code and
 them and their screenshots. Faulty tests go back to the definer, twice at most; what is left is shown
 to you with the number of tests that already pass.
 
+## The page
+
+    npm --prefix ui ci && npm --prefix ui run build     # once, and after the page changes
+    factory ui                                          # prints a link that carries the key
+
+It shows what the factory is waiting for and lets you approve, answer, ship, roll back and give a
+verdict. It listens on this machine only, needs the key in the link, and runs the same commands as
+the terminal, one at a time per run. Stopping it does not stop a run.
+
 ## Faulty tests
 
 When the same test fails two builds in a row, the judge says whether the build or the test is at fault.
@@ -87,4 +96,4 @@ is recorded as unknown. The threshold is yours to change.
 - A rollback happens when the deploy workflow fails. A smoke test sees only what it checks, so a
   broken feature can stay live until you run `factory rollback`.
 - Shipped app code can read whatever the deployed app can read.
-- Tests: `npm test`.
+- Tests: `npm test`; the page's: `npm --prefix ui test -- --watch=false`.

@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, existsSync, cpSync, mkdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { holder, takeLock, RunBusy } from '../src/adapters/lock.ts';
+
+const run = () => mkdtempSync(join(tmpdir(), 'df-lock-'));
+const gone = () => spawnSync(process.execPath, ['-e', '']).pid!; // exited: nothing holds this pid now
+
+test('shouldRefuseASecondHolderWhenTheFirstIsAlive', () => {
+  const dir = run();
+  takeLock(dir);
+  assert.equal(holder(dir), process.pid);
+  assert.throws(() => takeLock(dir), (e) => e instanceof RunBusy && e.message.includes(String(process.pid)));
+});
+
+test('shouldTakeOverWhenTheHoldersProcessIsGone', () => {
+  const dir = run();
+  writeFileSync(join(dir, 'lock'), String(gone()));
+  assert.equal(holder(dir), null);
+  takeLock(dir);
+  assert.equal(holder(dir), process.pid);
+});
+
+test('shouldFreeTheRunWhenReleased', () => {
+  const dir = run();
+  takeLock(dir)();
+  assert.equal(existsSync(join(dir, 'lock')), false);
+  assert.equal(holder(dir), null);
+});
+
+// The command line works on the runs next to its own sources, so give it a copy of them.
+function copy() {
+  const root = mkdtempSync(join(tmpdir(), 'df-cli-'));
+  const real = new URL('..', import.meta.url).pathname;
+  for (const part of ['src', 'settings', 'package.json']) cpSync(join(real, part), join(root, part), { recursive: true });
+  const dir = join(root, 'runs/r1');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ id: 'r1', phase: 'preview', threshold: null }));
+  const cli = (...args: string[]) => spawnSync(process.execPath, [join(root, 'src/cli.ts'), ...args], { encoding: 'utf8' });
+  return { dir, cli };
+}
+
+test('shouldRefuseACommandWhenAnotherProcessHoldsTheRun', () => {
+  const { dir, cli } = copy();
+  writeFileSync(join(dir, 'lock'), String(process.pid));
+  const r = cli('verdict', 'r1', 'yes');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, new RegExp(`busy.*${process.pid}`));
+  assert.equal(existsSync(join(dir, 'log.jsonl')), false);
+});
+
+test('shouldFreeTheRunWhenACommandEnds', () => {
+  const { dir, cli } = copy();
+  assert.equal(cli('verdict', 'r1', 'yes').status, 0);
+  assert.equal(existsSync(join(dir, 'lock')), false);
+  assert.match(readFileSync(join(dir, 'log.jsonl'), 'utf8'), /verdict/);
+});

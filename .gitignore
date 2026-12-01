@@ -3,3 +3,6 @@ logins/
 image/bin/
 .superpowers/
 records/
+ui/node_modules/
+ui/dist/
+ui/.angular/

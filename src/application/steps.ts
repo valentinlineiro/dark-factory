@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { basename, join, resolve } from 'node:path';
 import { bareClone, cloneAt, fetchBundle, head } from '../adapters/git.ts';
 import { hashTree, loadState, log, readOutput, runDir, saveState } from '../adapters/store.ts';
+import { takeLock } from '../adapters/lock.ts';
 import type { RunContainer } from '../adapters/docker.ts';
 import { InvalidOutput, parseBuilder, parseCriteria, parseDefiner } from '../domain/criteria.ts';
 import { charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
@@ -371,6 +372,15 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
   const id = `${new Date().toISOString().slice(0, 10)}-${randomBytes(3).toString('hex')}`;
   const dir = runDir(resolve(deps.root), id);
   mkdirSync(dir, { recursive: true });
+  const release = takeLock(dir);
+  try {
+    await start(deps, dir, id, source, commit, goal, settings, threshold, dirty);
+  } finally { release(); }
+  return dir;
+}
+
+async function start(deps: Deps, dir: string, id: string, source: string, commit: string, goal: string,
+  settings: Project, threshold: number | null, dirty: boolean): Promise<void> {
   bareClone(source, join(dir, 'host.git'));
   cloneAt(source, commit, join(dir, 'work'));
   writeFileSync(join(dir, 'project.json'), JSON.stringify(settings, null, 2));
@@ -381,7 +391,6 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
   saveState(dir, newRun(id, goal, source, commit, limits, threshold));
   log(dir, { kind: 'created', goal, repo: source, commit, dirty });
   await drive(deps, dir);
-  return dir;
 }
 
 export async function approve(deps: Deps, dir: string): Promise<void> {
