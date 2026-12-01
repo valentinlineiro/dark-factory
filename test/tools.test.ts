@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { toolCommand, prepareHome, type ToolName } from '../src/adapters/tools.ts';
-import { popupScript } from '../src/adapters/notify.ts';
+import { popupScript, printable } from '../src/adapters/notify.ts';
+import { spawnSync } from 'node:child_process';
 import { dockerArgs } from '../src/adapters/docker.ts';
 
 const tools: ToolName[] = ['claude', 'agy', 'opencode'];
@@ -99,4 +100,14 @@ test('shouldDropQuotesAndSymbolsWhenBuildingThePopupScript', () => {
   const script = popupScript("Run 2026-12-01-ab'12 needs $(calc) `your` answer;\"");
   assert.ok(script.includes("'Run 2026-12-01-ab12 needs calc your answer'"), script);
   assert.equal(script.match(/calc/g)!.length, 1);
+});
+
+test('shouldRemoveControlCharactersButKeepLinesWhenPrintingToTheTerminal', () => {
+  assert.equal(printable('a\u001b[31m\r\n\tb\u009b'), 'a [31m \n\tb ');
+});
+
+test('shouldPrintAnErrorWithoutControlCharactersWhenACommandFails', () => {
+  const r = spawnSync(process.execPath, [new URL('../src/cli.ts', import.meta.url).pathname, 'verdict', '\u001b[31mx', 'yes'], { encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /bad run id:  \[31mx/);
 });

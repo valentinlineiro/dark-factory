@@ -1,7 +1,10 @@
-// A Windows pop-up, from WSL. Anywhere without powershell.exe it silently does nothing.
+// What the user sees outside the run folder: terminal text and the Windows pop-up.
 import { spawn } from 'node:child_process';
 
-/** The message is kept to characters that cannot leave a PowerShell single-quoted string. */
+/** Output can quote a model or a container: no escape sequences reach the terminal. Lines and tabs stay. */
+export const printable = (text: string) => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ' ');
+
+/** A pop-up from WSL; anywhere without powershell.exe it silently does nothing. The message is kept to characters that cannot leave a PowerShell single-quoted string. */
 export const popupScript = (message: string) => `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $n = New-Object System.Windows.Forms.NotifyIcon
 $n.Icon = [System.Drawing.SystemIcons]::Information
