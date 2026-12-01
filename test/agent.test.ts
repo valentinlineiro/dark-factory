@@ -82,3 +82,18 @@ test('shouldKeepTheRejectedAnswerWhenItCannotBeUsed', async () => {
   assert.equal(r.attempts[0].answer, '{"status":"maybe"}');
   assert.equal(r.attempts[1].answer, undefined);
 });
+
+const sentPrompt = (call: ContainerRequest) => call.argv.join('\n');
+
+test('shouldTellTheRetryWhyTheAnswerWasRejected', async () => {
+  const f = fake({ stdout: 'no json' }, { stdout: 'no json' });
+  await runRole({ ...f, picks: [claude] }, { ...request, prompt: 'build the thing' });
+  assert.doesNotMatch(sentPrompt(f.calls[0]), /was rejected/);
+  assert.match(sentPrompt(f.calls[1]), /build the thing[\s\S]*Your previous answer was rejected: no JSON object in the output/);
+});
+
+test('shouldNotAddARejectionWhenTheToolItselfFailed', async () => {
+  const f = fake({ code: 1, stdout: 'boom' }, { code: 1, stdout: 'boom' });
+  await runRole({ ...f, picks: [claude] }, request);
+  assert.doesNotMatch(sentPrompt(f.calls[1]), /was rejected/);
+});
