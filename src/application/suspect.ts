@@ -2,11 +2,13 @@
 // the judge looks; a locked test it blames gets a proposed fix that only the user can apply.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { diff } from '../adapters/git.ts';
-import { parseSuspects, type Suspect } from '../domain/criteria.ts';
+import { hashTree, readOutput } from '../adapters/store.ts';
+import { parseCriteria, parseSuspects, type Criterion, type Suspect } from '../domain/criteria.ts';
 import type { RunState } from '../domain/run.ts';
 import { runRole, type Attempt } from './agent.ts';
-import { noLinks, viewports, type VerifyDeps } from './verify.ts';
+import { failures, noLinks, viewports, withApp, type Project, type VerifyDeps } from './verify.ts';
 
 const factory = new URL('../../', import.meta.url).pathname;
 const fresh = (path: string) => { rmSync(path, { recursive: true, force: true }); mkdirSync(path, { recursive: true }); return path; };
@@ -39,3 +41,45 @@ export async function suspect(deps: VerifyDeps, dir: string, state: RunState, ti
   });
   return { verdicts: judged.ok ? judged.value : [], attempts: judged.attempts };
 }
+
+/** The first test criterion whose title no file under tests/ quotes. */
+export function missingTitle(folder: string, files: string[], criteria: Criterion[]): string | null {
+  const sources = files.filter((f) => f.startsWith('tests/')).map((f) => readOutput(folder, f)).join('\n');
+  return criteria.find((c) => c.kind === 'test' && ![`'`, `"`, '`'].some((q) => sources.includes(q + c.testTitle + q)))
+    ?.testTitle ?? null;
+}
+
+const testsOnly = (hashes: Record<string, string>, tests: boolean) =>
+  JSON.stringify(Object.entries(hashes).filter(([path]) => path.startsWith('tests/') === tests).sort());
+
+export const changesTests = (dir: string, out: string) =>
+  testsOnly(hashTree(out), true) !== testsOnly(hashTree(join(dir, 'frozen')), true);
+
+/** Why a proposed fix may not be locked. Only tests may differ from what the user approved. */
+export function proposalError(dir: string, out: string): string | null {
+  const proposed = hashTree(out);
+  if (testsOnly(proposed, false) !== testsOnly(hashTree(join(dir, 'frozen')), false))
+    return 'something outside tests/ changed: only the tests may change';
+  const criteria = parseCriteria(JSON.parse(readOutput(join(dir, 'frozen'), 'criteria.json')));
+  const missing = missingTitle(out, Object.keys(proposed), criteria);
+  return missing === null ? null : `no test titled "${missing}" in tests/`;
+}
+
+/** Runs the locked and the proposed tests on today's code: a fix must not make a failing test pass there. */
+export async function weakened(deps: VerifyDeps, dir: string, id: string, project: Project, out: string): Promise<string | null> {
+  const onTodaysCode = async (name: string, tests: string) => {
+    const results = fresh(join(dir, 'out/fixer', name));
+    const ran = await withApp(deps, id, join(dir, 'out/baseline/src'), project, (run) => run(tests, results));
+    return 'value' in ran && ran.value.code === 0 && !ran.value.timedOut ? failures(results) : null;
+  };
+  const before = await onTodaysCode('locked-results', join(dir, 'frozen/tests'));
+  const after = await onTodaysCode('proposed-results', join(out, 'tests'));
+  if (!before || !after) return 'the tests could not be run on today\'s code to check the proposal';
+  if (after.errors.length) return `the proposed tests do not run:\n${after.errors.join('\n')}`;
+  const stillFails = new Set(after.failed.map((f) => `${f.viewport} ${f.title}`));
+  const lost = before.failed.find((f) => !stillFails.has(`${f.viewport} ${f.title}`));
+  return lost ? `"${lost.title}" fails on today's code with the locked test but not with the proposal (${lost.viewport})` : null;
+}
+
+export const testsDiff = (dir: string): string =>
+  spawnSync('diff', ['-ruN', 'frozen/tests', 'fix/tests'], { cwd: dir, encoding: 'utf8' }).stdout;

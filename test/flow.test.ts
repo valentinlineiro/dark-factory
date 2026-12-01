@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { repeated } from '../src/application/suspect.ts';
-import { createRun, approve, drive, answer, verdict, shipNow, rollbackRun, type Deps, type Settings } from '../src/application/steps.ts';
+import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, type Deps, type Settings } from '../src/application/steps.ts';
 import { readRecord, summary } from '../src/adapters/record.ts';
 import type { Remote } from '../src/adapters/github.ts';
 import { loadState } from '../src/adapters/store.ts';
@@ -21,7 +21,10 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** The test run on today's code: crashes, or leaves a link among its screenshots. */
   crashedRehearsal?: boolean; linkedShot?: boolean; hours?: number;
   /** What the judge says of a test that failed twice. */
-  suspect?: 'test' | 'build' | 'garbled' } = {}) {
+  suspect?: 'test' | 'build' | 'garbled';
+  /** What the definer proposes when asked to fix a test; killedFixing: the factory dies the first time. */
+  fix?: 'good' | 'edits-done' | 'passes-today' | 'deletes'; killedFixing?: boolean } = {}) {
+  let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
   const sent: string[] = [];
@@ -66,7 +69,14 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
       calls.push(req);
       let stdout = '', code = 0;
       if (over.badBaseline && req.argv.join(' ').includes('npm test')) code = 1;
-      if (req.name.endsWith('-definer')) {
+      if (req.name.endsWith('-definer') && req.mounts.some((m) => m.path === '/done' && m.host.includes('fixer'))) {
+        if (kills-- > 0) throw new Error('factory killed');
+        const done = host(req, '/done');
+        const mark = { good: 'FIXED', 'edits-done': 'FIXED', 'passes-today': 'FIXED PASSES-TODAY', deletes: 'FIXED DELETES' }[over.fix ?? 'good'];
+        writeFileSync(join(done, 'tests/a.spec.ts'), `// ${mark}\ntest('works', () => {})`);
+        if (over.fix === 'edits-done') writeFileSync(join(done, 'done.md'), 'easier');
+        stdout = '{"status":"defined"}';
+      } else if (req.name.endsWith('-definer')) {
         if (over.hours !== undefined) await new Promise((r) => setTimeout(r, 5)); // so that some time is surely charged
         const done = host(req, '/done');
         mkdirSync(join(done, 'tests'), { recursive: true });
@@ -97,7 +107,12 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         git(host(req, '/work'), 'bundle', 'create', join(host(req, '/out'), 'commit.bundle'), 'HEAD');
       } else if (req.name.endsWith('-e2e')) {
         const rehearsal = host(req, '/results').includes('rehearsal'); // today's code lacks the new behaviour
-        const status = (rehearsal ? !over.passesToday : over.broken) ? 'unexpected' : 'expected';
+        const results = host(req, '/results'), spec = join(host(req, '/checks'), 'a.spec.ts');
+        const tests = existsSync(spec) ? readFileSync(spec, 'utf8') : '';
+        const today = results.includes('fixer'); // the guard on a proposed fix, run on today's code
+        const status = (today ? !tests.includes('PASSES-TODAY') : rehearsal ? !over.passesToday
+          : over.broken && !tests.includes('FIXED') && !results.includes('attack')) ? 'unexpected' : 'expected';
+        const titles = tests.includes('DELETES') ? ['works'] : ['works', 'later'];
         if (rehearsal && over.crashedRehearsal) return { code: 3, stdout: '', stderr: 'app never answered', ms: 1, timedOut: false };
         if (rehearsal && over.linkedShot) {
           const shots = join(host(req, '/results'), 'shots/ipad');
@@ -107,7 +122,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         }
         for (const p of ['ipad', 'phone'])
           writeFileSync(join(host(req, '/results'), `report-${p}.json`),
-            JSON.stringify({ suites: [{ specs: ['works', 'later'].map((title) => ({ title, tests: [{ status }] })) }] }));
+            JSON.stringify({ suites: [{ specs: titles.map((title) => ({ title, tests: [{ status }] })) }] }));
       }
       return { code, stdout, stderr: '', ms: 1, timedOut: false };
     },
@@ -321,6 +336,72 @@ test('shouldNotCountOneCommitCheckedTwiceAsTwoFailures', () => {
   const judged = [...entries, { kind: 'suspect', version: 'v1', titles: ['works'] }];
   assert.deepEqual(repeated(judged, 'c2', ['works'], 'v1'), []);
   assert.deepEqual(repeated(judged, 'c2', ['works'], 'v2'), ['works']);
+});
+
+const locked = (dir: string) => readFileSync(join(dir, 'frozen/tests/a.spec.ts'), 'utf8');
+
+test('shouldRecheckTheSameBuildWithoutBuildingWhenAFixIsApproved', async () => {
+  const { s, dir } = await builtThrough({ broken: true, suspect: 'test' });
+  assert.equal(loadState(dir).escalation?.kind, 'faulty-test');
+  assert.doesNotMatch(locked(dir), /FIXED/);
+  assert.match(readFileSync(join(dir, 'test-fix.diff'), 'utf8'), /FIXED/);
+  assert.match(readFileSync(join(dir, 'escalation.md'), 'utf8'), /SECRET-WHY[\s\S]*FIXED[\s\S]*factory approve/);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'preview');
+  assert.equal(prompts(s, 'builder').length, 2);
+});
+
+for (const [name, fix] of [['shouldRefuseAFixThatTouchesTheDefinitionOfDone', 'edits-done'],
+  ['shouldRefuseAFixThatPassesOnTodaysCode', 'passes-today'], ['shouldRefuseAFixThatRemovesAFailingTest', 'deletes']] as const) {
+  test(name, async () => {
+    const { s, dir } = await builtThrough({ broken: true, suspect: 'test', fix });
+    assert.equal(loadState(dir).escalation?.kind, 'fix-refused');
+    assert.doesNotMatch(locked(dir), /FIXED/);
+    await assert.rejects(approve(s.deps, dir), /nothing to approve/);
+  });
+}
+
+test('shouldBuildAgainWhenTheUserRejectsAFix', async () => {
+  const { s, dir } = await builtThrough({ broken: true, suspect: 'test' });
+  await answer(s.deps, dir, 'the test is right', {});
+  assert.equal(prompts(s, 'builder').length, 3);
+  assert.match(prompts(s, 'builder')[2], /the test is right/);
+  assert.ok(!prompts(s, 'builder')[2].includes('SECRET-WHY'));
+  assert.doesNotMatch(locked(dir), /FIXED/);
+});
+
+test('shouldStartAFixByHandWhenTheUserAsks', async () => {
+  const { s, dir } = await builtThrough({ broken: true });
+  await fixTest(s.deps, dir, 'the shot is taken too late');
+  assert.equal(loadState(dir).escalation?.kind, 'faulty-test');
+  assert.match(readFileSync(join(dir, 'escalation.md'), 'utf8'), /too late/);
+});
+
+test('shouldRefuseAFixByHandWhenThereIsNoBuild', async () => {
+  const s = setup();
+  const dir = await create(s);
+  await assert.rejects(fixTest(s.deps, dir, 'x'), /'suspect' while awaiting-approval/);
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+});
+
+test('shouldResumeDraftingWhenKilledWhileFixing', async () => {
+  const s = setup({ broken: true, suspect: 'test', killedFixing: true });
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await assert.rejects(drive(s.deps, dir), /killed/);
+  assert.equal(loadState(dir).phase, 'fixing');
+  await drive(s.deps, dir);
+  assert.equal(loadState(dir).escalation?.kind, 'faulty-test');
+});
+
+test('shouldStillAttackBeforeShippingWhenAFixWasApproved', async () => {
+  const { s, dir } = await builtThrough({ broken: true, suspect: 'test', confidence: 92 });
+  await approve(s.deps, dir);
+  assert.deepEqual(s.sent, []);
+  await drive(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'shipped');
+  assert.ok(s.calls.some((c) => c.name.endsWith('-attacker')));
 });
 
 async function run(s: ReturnType<typeof setup>) {

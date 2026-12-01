@@ -36,6 +36,15 @@ Before asking you to approve, the factory runs the new tests on today's code and
 them and their screenshots. Faulty tests go back to the definer, twice at most; what is left is shown
 to you with the number of tests that already pass.
 
+## Faulty tests
+
+When the same test fails two builds in a row, the judge says whether the build or the test is at fault.
+For a test, the definer drafts a change to the tests only, which must not make a test that fails on
+today's code pass there, and the run waits: `factory approve <run>` locks it and `factory run <run>`
+rechecks the same build; `factory answer <run> "…"` drops it and builds again.
+
+    src/cli.ts fix-test <run> "<what is wrong>"   # start the same by hand, for example a mistimed screenshot
+
 ## Shipping by confidence
 
 Add to `projects/<name>.json`:

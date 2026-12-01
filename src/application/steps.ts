@@ -10,7 +10,7 @@ import { charge, limitReached, newRun, step, type Event, type Limits, type Role,
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 import { attack } from './attack.ts';
 import { rehearse } from './rehearse.ts';
-import { repeated, suspect } from './suspect.ts';
+import { changesTests, missingTitle, proposalError, repeated, suspect, testsDiff, weakened } from './suspect.ts';
 import { rollback, ship } from './ship.ts';
 import { appendRecord, type Line } from '../adapters/record.ts';
 import type { Remote } from '../adapters/github.ts';
@@ -49,6 +49,9 @@ function apply(dir: string, state: RunState, event: Event): RunState {
       `\nShip it anyway: factory ship ${next.id}\nSend it back: factory answer ${next.id} "…"\n`);
     if (kind === 'ship') appendFileSync(join(dir, 'escalation.md'),
       `\nTry again or keep watching: factory ship ${next.id}\n${next.pushed ? `Undo: factory rollback ${next.id}\n` : ''}`);
+    if (kind === 'faulty-test') appendFileSync(join(dir, 'escalation.md'),
+      `\nUse the fixed tests: factory approve ${next.id}\nBuild again instead: factory answer ${next.id} "…"\n`);
+    if (kind === 'fix-refused') appendFileSync(join(dir, 'escalation.md'), `\nBuild again instead: factory answer ${next.id} "…"\n`);
   } else if (next.phase === 'reverted')
     // Left on disk: an unattended run must not say "check production" only on a closed terminal.
     writeFileSync(join(dir, 'escalation.md'), `# Rolled back\n\nGoal: ${next.goal}\n\n${next.note}\n`);
@@ -104,12 +107,8 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
         const files = Object.keys(hashTree(out));
         for (const needed of ['done.md', 'sketch.md', 'criteria.json'])
           if (!files.includes(needed)) throw new InvalidOutput(`missing ${needed}`);
-        const list = criteria(dir, 'out/definer/done');
-        const sources = files.filter((f) => f.startsWith('tests/')).map((f) => readOutput(out, f)).join('\n');
-        for (const c of list.filter((c) => c.kind === 'test')) {
-          if (![`'`, `"`, '`'].some((q) => sources.includes(q + c.testTitle + q)))
-            throw new InvalidOutput(`no test titled "${c.testTitle}" in tests/`);
-        }
+        const missing = missingTitle(out, files, criteria(dir, 'out/definer/done'));
+        if (missing !== null) throw new InvalidOutput(`no test titled "${missing}" in tests/`);
       } catch (e) { throw new InvalidOutput((e as Error).message); }
     }
     return answer;
@@ -136,6 +135,50 @@ async function rehearsed(deps: Deps, dir: string, state: RunState): Promise<RunS
   if (!again) return defined;
   return apply(dir, defined, { type: 'redefine', note: [state.note,
     `Your tests were run on today's code and have these faults. Fix them:\n${faults}`].filter(Boolean).join('\n\n') });
+}
+
+/** Drafts a fix for the suspected test. Nothing locked changes here: that takes the user's approval. */
+async function fixing(deps: Deps, dir: string, state: RunState): Promise<RunState> {
+  const refuse = (from: RunState, reason: string) => apply(dir, from, { type: 'fixRefused', reason });
+  const limit = limitReached(state);
+  if (limit) return refuse(state, limit);
+  const repo = join(fresh(join(dir, 'out/fixer')), 'repo');
+  cloneAt(join(dir, 'host.git'), state.baseCommit, repo);
+  const out = join(dir, 'out/fixer/done');
+  cpSync(join(dir, 'frozen'), out, { recursive: true });
+  const report = join(dir, 'report.txt');
+  const asked = [
+    readFileSync(join(deps.root, 'prompts/fixer.md'), 'utf8'), `Goal: ${state.goal}`,
+    `Why a test is suspected:\n${state.fault}`,
+    ...(existsSync(report) ? [`Latest check report:\n${readFileSync(report, 'utf8')}`] : []),
+  ].join('\n\n');
+
+  const { result, state: after } = await agent(deps, dir, state, 'definer', asked, [
+    { host: repo, path: '/src', readOnly: true }, { host: out, path: '/done', readOnly: false },
+  ], (v) => {
+    const answer = parseDefiner(v);
+    if (answer.status === 'defined') {
+      let bad: string | null;
+      try { bad = proposalError(dir, out) ?? (changesTests(dir, out) ? null : 'nothing under tests/ changed'); }
+      catch (e) { bad = (e as Error).message; }
+      if (bad) throw new InvalidOutput(bad);
+    }
+    return answer;
+  });
+  if (!result.ok) return refuse(after, result.reason);
+  if (result.value.status === 'asked') return refuse(after, result.value.question);
+
+  const proposal = join(dir, 'fix');
+  rmSync(proposal, { recursive: true, force: true });
+  cpSync(out, proposal, { recursive: true });
+  const started = Date.now();
+  const bad = await weakened(verifyDeps(deps), dir, state.id, project(dir), proposal);
+  const checked = charged(dir, after, 'definer', [], Date.now() - started);
+  if (bad) return refuse(checked, bad);
+  const change = testsDiff(dir);
+  writeFileSync(join(dir, 'test-fix.diff'), change);
+  return apply(dir, checked, { type: 'fixProposed', question:
+    `A locked test looks faulty:\n${state.fault}\n\nProposed change (${join(dir, 'test-fix.diff')}):\n${change.slice(0, 20_000)}` });
 }
 
 async function workspaceHead(deps: Deps, dir: string, id: string): Promise<string> {
@@ -228,7 +271,7 @@ function record(deps: Deps, dir: string, state: RunState, event: Line['event'], 
 /** Works until there is a preview, a shipped change, a question, or done.md waiting for approval. */
 export async function drive(deps: Deps, dir: string): Promise<void> {
   let state = loadState(dir);
-  const steps = { defining: define, building: build, verifying: check, attacking, shipping } as const;
+  const steps = { defining: define, building: build, verifying: check, fixing, attacking, shipping } as const;
   let worked = false;
   while (state.phase in steps) {
     worked = true;
@@ -246,7 +289,7 @@ export async function drive(deps: Deps, dir: string): Promise<void> {
       `Then: factory verdict ${state.id} yes|no\nUndo: factory rollback ${state.id}`);
   else if (state.phase === 'reverted') deps.say(state.note!);
   else if (state.phase === 'escalated') {
-    const hint = shipDecision || kind === 'ship' ? '' : `\nAnswer with: factory answer ${state.id} "…"`;
+    const hint = shipDecision || kind === 'ship' || kind === 'faulty-test' || kind === 'fix-refused' ? '' : `\nAnswer with: factory answer ${state.id} "…"`;
     deps.say(`${readFileSync(join(dir, 'escalation.md'), 'utf8')}${hint}`);
     // Something to try before deciding. The question above matters more than a branch name clash.
     if (shipDecision) try { preview(deps, dir, state); } catch (error) {
@@ -290,6 +333,7 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
 
 export async function approve(deps: Deps, dir: string): Promise<void> {
   const state = loadState(dir);
+  if (state.escalation?.kind === 'faulty-test') return approveFix(deps, dir, state);
   if (state.phase !== 'awaiting-approval') throw new Error(`nothing to approve: the run is ${state.phase}`);
   if (sha(join(dir, 'done/done.md')) !== readFileSync(join(dir, 'done.sha'), 'utf8')) {
     apply(dir, state, { type: 'redefine', note: 'The user edited /done/done.md. Keep their text and make criteria and tests match it.' });
@@ -301,6 +345,24 @@ export async function approve(deps: Deps, dir: string): Promise<void> {
   writeFileSync(join(dir, 'frozen.json'), JSON.stringify(hashTree(join(dir, 'frozen'))));
   apply(dir, state, { type: 'approved' });
   deps.say(`Approved. Start with: factory run ${state.id}`);
+}
+
+/** Locks the proposed tests; the build that is there gets checked again. */
+function approveFix(deps: Deps, dir: string, state: RunState): void {
+  const proposal = join(dir, 'fix');
+  const bad = proposalError(dir, proposal);
+  if (bad) throw new Error(bad);
+  rmSync(join(dir, 'frozen/tests'), { recursive: true, force: true });
+  cpSync(join(proposal, 'tests'), join(dir, 'frozen/tests'), { recursive: true });
+  writeFileSync(join(dir, 'frozen.json'), JSON.stringify(hashTree(join(dir, 'frozen'))));
+  apply(dir, state, { type: 'fixApproved' });
+  deps.say(`Fix locked. Recheck the same build with: factory run ${state.id}`);
+}
+
+/** The user points at a faulty test the factory did not notice. */
+export async function fixTest(deps: Deps, dir: string, text: string): Promise<void> {
+  apply(dir, loadState(dir), { type: 'suspect', fault: text });
+  await drive(deps, dir);
 }
 
 export interface AnswerOptions { addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'>; redefine?: boolean }
