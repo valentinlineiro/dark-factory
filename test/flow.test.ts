@@ -602,3 +602,23 @@ test('shouldNotNotifyWhenThereWasNothingToDo', async () => {
   await drive(s.deps, dir);
   assert.equal(s.popups.length, before);
 });
+
+test('shouldReportThePushTheWaitAndTheResultWhenShipping', async () => {
+  const s = setup({ confidence: 90 });
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  await rollbackRun(s.deps, dir);
+  const lines = progress(dir).map((l) => l.slice(7));
+  for (const expected of [/^pushing squashed$/, /^pushed; waiting for the deploy workflow$/, /^shipped$/, /^Rolled back because you asked\./])
+    assert.ok(lines.some((l) => expected.test(l)), `${expected}\n${lines.join('\n')}`);
+});
+
+test('shouldRefuseAProcessorCountThatIsNotAWholeNumber', async () => {
+  const s = setup();
+  const file = join(s.root, 'projects/app.json');
+  for (const cpus of [0, 1.5, '2']) {
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), cpus }));
+    await assert.rejects(create(s), /cpus must be a whole number from 1/);
+  }
+});

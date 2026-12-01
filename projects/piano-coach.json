@@ -1,5 +1,6 @@
 {
   "install": "npm ci --no-audit --no-fund",
+  "cpus": 2,
   "checks": [
     { "cmd": "npm test -- --watch=false", "countPattern": "\\bTests\\s+(\\d+) passed" },
     { "cmd": "npm run test:worker", "countPattern": "(?:ℹ|#) pass (\\d+)" },
