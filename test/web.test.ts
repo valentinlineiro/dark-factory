@@ -1,10 +1,15 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { symlinkSync } from 'node:fs';
+import { readFileSync, symlinkSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { OPTIONS } from '../src/cli-options.ts';
+import { takeLock } from '../src/adapters/lock.ts';
+import type { Escalation } from '../src/domain/run.ts';
 import { request, type Server } from 'node:http';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createServer, type Start } from '../src/web/server.ts';
+import { starter } from '../src/web/start.ts';
 import { fakeRun, root, write } from './support/runs.ts';
 
 const TOKEN = 'secret-token';
@@ -107,4 +112,142 @@ test('shouldSayHowToBuildThePageWhenItIsNotBuilt', async () => {
   const response = await s.get('/', null);
   assert.equal(response.status, 503);
   assert.match(await response.text(), /npm --prefix ui ci && npm --prefix ui run build/);
+});
+
+async function acting(over: Parameters<typeof fakeRun>[2] = {}) {
+  const s = await serve();
+  fakeRun(s.base, 'r1', over);
+  const version = async () => (await (await s.get('/api/runs/r1')).json()).version as string;
+  const post = async (action: string, body: unknown, id = 'r1') => {
+    const response = await fetch(`${s.url}/api/runs/${id}/${action}`, { method: 'POST',
+      headers: { 'x-factory-token': TOKEN, 'content-type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body) });
+    return { status: response.status, body: await response.json().catch(() => null) as any };
+  };
+  const act = async (action: string, extra: object = {}) => post(action, { version: await version(), ...extra });
+  return { ...s, version, post, act };
+}
+const escalation = (kind: Escalation['kind']) =>
+  ({ phase: 'escalated' as const, escalation: { stuck: 'builder' as const, kind, question: 'q', progress: 'p' } });
+const shipped = { phase: 'shipped' as const, pushed: 'dda6887' };
+
+test('shouldStartTheMatchingCommandWhenTheRunIsWaitingForIt', async () => {
+  const cases: [Parameters<typeof fakeRun>[2], string, object, string[]][] = [
+    [{}, 'approve', {}, ['approve', '--run', '--', 'r1']],
+    [escalation('faulty-test'), 'approve', {}, ['approve', '--run', '--', 'r1']],
+    [escalation('question'), 'answer', { text: 'yes' }, ['answer', '--', 'r1', 'yes']],
+    [escalation('limit'), 'answer', { text: 'go', addRuns: 5, addHours: 2 }, ['answer', '--add-runs=5', '--add-hours=2', '--', 'r1', 'go']],
+    [escalation('unsure'), 'answer', { text: 'ok', rulings: { 1: 'pass', 2: 'fail' } }, ['answer', '--rule=1=pass', '--rule=2=fail', '--', 'r1', 'ok']],
+    [escalation('builds'), 'answer', { text: 'again', redefine: true }, ['answer', '--redefine', '--', 'r1', 'again']],
+    [escalation('protected'), 'ship', {}, ['ship', '--', 'r1']],
+    [escalation('ship'), 'ship', {}, ['ship', '--', 'r1']],
+    [{ ...escalation('ship'), pushed: 'dda6887' }, 'rollback', {}, ['rollback', '--', 'r1']],
+    [shipped, 'rollback', {}, ['rollback', '--', 'r1']],
+    [shipped, 'verdict', { verdict: 'yes' }, ['verdict', '--', 'r1', 'yes']],
+    [{ phase: 'building' }, 'resume', {}, ['run', '--', 'r1']],
+  ];
+  for (const [state, action, extra, argv] of cases) {
+    const s = await acting(state);
+    assert.deepEqual(await s.act(action, extra), { status: 202, body: { started: true } }, action);
+    assert.deepEqual(s.started, [['r1', action, argv]], action);
+  }
+});
+
+test('shouldRefuseWhenTheRunIsNotWaitingForThatAction', async () => {
+  for (const [state, action, extra] of [
+    [{}, 'ship', {}], [escalation('question'), 'approve', {}], [escalation('question'), 'ship', {}],
+    [shipped, 'resume', {}], [{ phase: 'building' }, 'verdict', { verdict: 'yes' }],
+  ] as const) {
+    const s = await acting(state);
+    assert.equal((await s.act(action, extra)).status, 409, action);
+    assert.deepEqual(s.started, []);
+  }
+});
+
+test('shouldRefuseAndStartNothingWhenTheSheetIsStale', async () => {
+  const s = await acting(escalation('protected'));
+  const old = await s.version();
+  fakeRun(s.base, 'r1', { ...escalation('protected'), commit: 'newer' });
+  const r = await s.post('ship', { version: old });
+  assert.equal(r.status, 409);
+  assert.match(r.body.reason, /changed since/);
+  assert.equal((await s.post('ship', {})).status, 409);
+  assert.deepEqual(s.started, []);
+});
+
+test('shouldRefuseTheSecondClickUntilTheFirstProcessEnds', async () => {
+  const s = await acting(escalation('protected'));
+  assert.equal((await s.act('ship')).status, 202);
+  const second = await s.act('ship');
+  assert.equal(second.status, 409);
+  assert.match(second.body.reason, /already/);
+  assert.equal((await s.act('aside', { aside: true })).status, 409);
+  s.done[0]!();
+  assert.equal((await s.act('ship')).status, 202);
+});
+
+test('shouldRefuseWhenAnotherProcessHoldsTheRun', async () => {
+  const s = await acting(escalation('protected'));
+  takeLock(join(s.base, 'runs/r1'));
+  assert.equal((await s.act('ship')).status, 409);
+  assert.deepEqual(s.started, []);
+});
+
+test('shouldPassTextUnchangedWhenItStartsWithDashesOrHoldsQuotesAndNewlines', async () => {
+  const text = '--redefine "it\'s" $(x)\nsecond line';
+  const s = await acting(escalation('question'));
+  await s.act('answer', { text });
+  const parsed = parseArgs({ args: s.started[0]![2], allowPositionals: true, options: OPTIONS });
+  assert.deepEqual(parsed.positionals, ['answer', 'r1', text]);
+  assert.equal(parsed.values.redefine, undefined);
+});
+
+test('shouldRefuseARollbackWhenNothingWasPushed', async () => {
+  const s = await acting({ phase: 'preview' });
+  assert.equal((await s.act('rollback')).status, 409);
+});
+
+test('shouldRefuseABadBody', async () => {
+  const s = await acting(escalation('question'));
+  const version = await s.version();
+  for (const body of ['not json', 'x'.repeat(70_000), '[]', 'null'])
+    assert.equal((await s.post('answer', body)).status, 400, body.slice(0, 10));
+  for (const extra of [{}, { text: '' }, { text: 5 }, { text: 'a', addRuns: -1 }, { text: 'a', addRuns: '3' },
+    { text: 'a', rulings: { x: 'pass' } }, { text: 'a', rulings: { 1: 'maybe' } }])
+    assert.equal((await s.post('answer', { version, ...extra })).status, 400, JSON.stringify(extra));
+  assert.equal((await s.post('answer', { version, text: 'a' }, 'nope')).status, 404);
+  assert.equal((await s.post('explode', { version })).status, 404);
+  assert.deepEqual(s.started, []);
+});
+
+test('shouldNeedTheTokenToAct', async () => {
+  const s = await acting(escalation('protected'));
+  const response = await fetch(`${s.url}/api/runs/r1/ship`, { method: 'POST', body: '{}' });
+  assert.equal(response.status, 401);
+  assert.deepEqual(s.started, []);
+});
+
+test('shouldRewriteDoneWhenAnApprovalIsSentBack', async () => {
+  const s = await acting();
+  assert.equal((await s.act('answer', { text: 'also on phone' })).status, 202);
+  assert.equal(readFileSync(join(s.base, 'runs/r1/done/done.md'), 'utf8'), 'it works\n\n## Send back\n\nalso on phone\n');
+  assert.deepEqual(s.started, [['r1', 'answer', ['approve', '--run', '--', 'r1']]]);
+});
+
+test('shouldSetARunAsideWithoutStartingAnything', async () => {
+  const s = await acting();
+  assert.equal((await s.act('aside', { aside: true })).status, 202);
+  assert.equal((await (await s.get('/api/runs')).json())[0].aside, true);
+  assert.deepEqual(s.started, []);
+});
+
+test('shouldKeepTheOutputAndTheExitCodeOfTheCommandItStarts', async () => {
+  const base = root();
+  const dir = fakeRun(base, 'r1');
+  write(base, 'src/cli.ts', "console.log('got', ...process.argv.slice(2)); process.exitCode = 1;");
+  write(base, 'package.json', '{"type":"module"}');
+  write(dir, 'action.json', '{"action":"old","code":1}');
+  await new Promise<void>((resolve) => starter(base)('r1', 'ship', ['ship', '--', 'r1'], resolve));
+  assert.match(readFileSync(join(dir, 'console.log'), 'utf8'), /got ship -- r1/);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'action.json'), 'utf8')), { action: 'ship', code: 1 });
 });

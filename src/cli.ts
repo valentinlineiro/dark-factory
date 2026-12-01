@@ -10,6 +10,9 @@ import { popup, printable } from './adapters/notify.ts';
 import { loadState, runDir } from './adapters/store.ts';
 import { takeLock } from './adapters/lock.ts';
 import { OPTIONS } from './cli-options.ts';
+import { randomBytes } from 'node:crypto';
+import { createServer } from './web/server.ts';
+import { starter } from './web/start.ts';
 import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -20,7 +23,8 @@ factory fix-test <run> "<what is wrong>"
 factory verdict <run> yes|no
 factory ship <run>
 factory rollback <run>
-factory record`;
+factory record
+factory ui [--port 4300]`;
 
 class Usage extends Error {}
 
@@ -75,6 +79,17 @@ async function main(): Promise<void> {
     case 'fix-test': await fixTest(deps, runDir(root, need(first)), need(second)); break;
     case 'ship': await shipNow(deps, runDir(root, need(first))); break;
     case 'rollback': await rollbackRun(deps, runDir(root, need(first))); break;
+    case 'ui': {
+      const port = number(values.port) ?? 4300;
+      const token = randomBytes(32).toString('hex');
+      const server = createServer({ root, token, start: starter(root), dist: join(root, 'ui/dist/browser') });
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, '127.0.0.1', resolve);
+      });
+      console.log(`The factory's page: http://127.0.0.1:${port}/#k=${token}\nThe link is the key: do not share it. Ctrl-C stops the page, not the runs.`);
+      break;
+    }
     case 'record': console.table(summary(readRecord(root))); break;
     case 'verdict':
       if (second !== 'yes' && second !== 'no') throw new Usage(USAGE);
