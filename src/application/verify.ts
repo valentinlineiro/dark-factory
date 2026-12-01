@@ -12,6 +12,8 @@ import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 export interface Project {
   install: string; checks: { cmd: string; countPattern?: string }[];
   serve: string; url: string; testFiles: string[]; configFiles: string[];
+  /** Processors for install and checks: as many as the machine that gates the deploy. */
+  cpus?: number;
   /** Present: the factory may merge and deploy. url is filled in when a run starts. */
   ship?: { branch: string; workflow: string; threshold?: number; protected?: string[]; url?: string };
 }
@@ -45,18 +47,20 @@ function container(deps: VerifyDeps, id: string, step: string, argv: string[], m
 async function build(deps: VerifyDeps, id: string, out: string, ref: string, project: Project) {
   const src = join(out, 'src');
   const mounts = [{ host: out, path: '/out', readOnly: false }];
-  const must = async (what: string, cmd: string[], m: Mount[], workdir: string) => {
-    const r = await container(deps, id, 'verify', cmd, m, { workdir });
+  const must = async (what: string, cmd: string[], m: Mount[], workdir: string, extra: Partial<ContainerRequest> = {}) => {
+    const r = await container(deps, id, 'verify', cmd, m, { workdir, ...extra });
     if (r.code !== 0 || r.timedOut) throw new Failed(`${what} failed${r.timedOut ? ' (timed out)' : ''}:\n${tail(r)}`);
     return r;
   };
   await must('checkout', ['bash', '-c', 'git clone -q /out/commit.bundle /out/src && git -C /out/src checkout -q "$1"', 'x', ref], mounts, '/out');
   const inSrc = [{ host: src, path: '/src', readOnly: false }];
-  await must('install', ['bash', '-c', project.install], inSrc, '/src');
+  const limit = project.cpus ? { cpus: project.cpus } : {};
+  await must('install', ['bash', '-c', project.install], inSrc, '/src', limit);
   const counts: number[] = [];
   let output = '';
   for (const check of project.checks) {
-    const r = await must(check.cmd, ['bash', '-c', check.cmd], inSrc, '/src');
+    const name = project.cpus ? `${check.cmd} (on ${project.cpus} processors)` : check.cmd;
+    const r = await must(name, ['bash', '-c', check.cmd], inSrc, '/src', limit);
     output += `$ ${check.cmd}\n${tail(r)}\n`;
     if (!check.countPattern) continue;
     try { counts.push(countTests(r.stdout + r.stderr, check.countPattern)); } catch (e) {

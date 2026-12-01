@@ -111,3 +111,9 @@ test('shouldPrintAnErrorWithoutControlCharactersWhenACommandFails', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /bad run id:  \[31mx/);
 });
+
+test('shouldPinTheContainerToThatManyProcessorsWhenTheyAreLimited', () => {
+  const base = { name: 'n', argv: ['x'], mounts: [], workdir: '/w', timeoutMs: 1 };
+  assert.ok(dockerArgs({ ...base, cpus: 2 }).includes('--cpuset-cpus=0-1'));
+  assert.ok(!dockerArgs(base).some((a) => a.startsWith('--cpu')));
+});

@@ -25,7 +25,7 @@ const criteria: Criterion[] = [
 
 function setup(over: { count?: string; title?: string; shot?: boolean; picks?: Pick[]; config?: boolean; judge?: string; only?: Criterion[];
   /** A test no criterion names that fails, a test file that does not load, and a link among the shots. */
-  stray?: 'unexpected' | 'skipped'; loadError?: boolean; link?: boolean } = {}) {
+  stray?: 'unexpected' | 'skipped'; loadError?: boolean; link?: boolean; cpus?: number; redCheck?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'df-'));
   const source = join(dir, 'source'), work = join(dir, 'work');
   mkdirSync(source);
@@ -68,13 +68,14 @@ function setup(over: { count?: string; title?: string; shot?: boolean; picks?: P
         }
       }
       if (req.name.endsWith('-judge')) stdout = over.judge ?? '{"results":[{"id":2,"status":"pass","evidence":"fingers clear"}]}';
-      return { code: 0, stdout, stderr: '', ms: 1, timedOut: false };
+      const red = over.redCheck && req.argv.join(' ').includes('npm test');
+      return { code: red ? 1 : 0, stdout, stderr: '', ms: 1, timedOut: false };
     },
   };
   const state = { ...newRun('r1', 'goal', source, base, { builds: 3, agentRuns: 12, hours: 4 }),
     phase: 'verifying' as const, commit: git(work, 'rev-parse', 'HEAD'), builderVendor: 'anthropic' };
   const go = async () => {
-    const out = await verify(deps, dir, state, project, over.only ?? criteria);
+    const out = await verify(deps, dir, state, { ...project, cpus: over.cpus }, over.only ?? criteria);
     assert.ok('results' in out || 'noTool' in out);
     return out;
   };
@@ -212,4 +213,17 @@ test('shouldKeepTheTestOutputForALaterLook', async () => {
   const s = setup();
   await s.go();
   assert.equal(existsSync(join(s.dir, 'out/verify/output.txt')), true);
+});
+
+test('shouldRunInstallAndChecksOnTheProjectsNumberOfProcessorsWhenItSetsOne', async () => {
+  const s = setup({ cpus: 2 });
+  await s.go();
+  const limited = s.calls.filter((c) => c.cpus !== undefined);
+  assert.deepEqual(limited.map((c) => [c.argv.at(-1), c.cpus]), [['npm ci', 2], ['npm test', 2]]);
+});
+
+test('shouldSayHowManyProcessorsWhenALimitedCheckFails', async () => {
+  const out = await setup({ cpus: 2, redCheck: true }).go();
+  assert.ok('report' in out);
+  assert.match(out.report, /npm test \(on 2 processors\)/);
 });

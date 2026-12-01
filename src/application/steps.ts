@@ -271,8 +271,19 @@ async function attacking(deps: Deps, dir: string, state: RunState): Promise<RunS
   return apply(dir, after, outcome.event);
 }
 
+/** Applies a ship's events, saying each: the wait for a deploy is otherwise silent. */
+const shipApply = (deps: Deps, dir: string) => (state: RunState, event: Event): RunState => {
+  const next = apply(dir, state, event);
+  const said = event.type === 'pushing' ? `pushing ${event.commit.slice(0, 8)}`
+    : event.type === 'sent' ? 'pushed; waiting for the deploy workflow'
+    : event.type === 'shipped' ? 'shipped'
+    : event.type === 'shipFailed' || event.type === 'rolledBack' ? event.reason : null;
+  if (said) reporter(deps, dir)(said);
+  return next;
+};
+
 const shipping = (deps: Deps, dir: string, state: RunState): Promise<RunState> =>
-  ship(deps.remote(dir, state), state, (s, e) => apply(dir, s, e), SHIP_WAIT);
+  ship(deps.remote(dir, state), state, shipApply(deps, dir), SHIP_WAIT);
 
 function record(deps: Deps, dir: string, state: RunState, event: Line['event'], verdictValue: Line['verdict'] = null): void {
   appendRecord(deps.root, {
@@ -346,6 +357,9 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
   const source = resolve(repo);
   const settings: Project = JSON.parse(readFileSync(join(deps.root, 'projects', `${name ?? basename(source)}.json`), 'utf8'));
   const { commit, dirty } = head(source);
+  const { cpus } = settings;
+  if (cpus !== undefined && !(Number.isInteger(cpus) && cpus >= 1))
+    throw new Error(`cpus must be a whole number from 1, not ${cpus}`);
   let threshold: number | null = null;
   if (settings.ship) {
     threshold = settings.ship.threshold ?? 80;
@@ -425,7 +439,7 @@ export async function rollbackRun(deps: Deps, dir: string): Promise<void> {
   if (!state.pushed || !(state.phase === 'shipped' || state.escalation?.kind === 'ship'))
     throw new Error(`there is nothing to roll back: the run is ${state.phase}`);
   const next = await watched(deps, dir, () =>
-    rollback(deps.remote(dir, state), state, (s, e) => apply(dir, s, e), SHIP_WAIT, 'you asked'));
+    rollback(deps.remote(dir, state), state, shipApply(deps, dir), SHIP_WAIT, 'you asked'));
   notifyStop(deps, next);
   if (next.phase === 'reverted') record(deps, dir, next, 'rollback');
   deps.say(next.phase === 'reverted' ? next.note! : readFileSync(join(dir, 'escalation.md'), 'utf8'));
