@@ -6,6 +6,7 @@ import { runContainer, removeContainer } from './adapters/docker.ts';
 import { prepareHome } from './adapters/tools.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
+import { popup } from './adapters/notify.ts';
 import { runDir } from './adapters/store.ts';
 import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, verdict, type Deps } from './application/steps.ts';
 
@@ -34,6 +35,7 @@ async function main(): Promise<void> {
   const deps: Deps = {
     root, run: runContainer, remove: removeContainer, home: (tool) => prepareHome(root, tool),
     say: (message) => console.log(message),
+    notify: popup,
     checkShip,
     remote: (dir) => {
       const { ship } = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));

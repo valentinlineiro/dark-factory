@@ -562,3 +562,43 @@ test('shouldKeepRunningWhenTheProgressLogCannotBeWritten', async () => {
   await drive(s.deps, dir);
   assert.equal(loadState(dir).phase, 'preview');
 });
+
+function notified(over: Parameters<typeof setup>[0] = {}) {
+  const s = setup(over);
+  const popups: string[] = [];
+  s.deps.notify = (m) => { popups.push(m); };
+  return { ...s, popups };
+}
+
+test('shouldNotifyWithOnlyFixedWordsAndTheRunIdWhenARunStops', async () => {
+  for (const [over, ending] of [[{}, 'has a preview ready'], [{ broken: true }, 'needs your answer'], [{ confidence: 90 }, 'shipped']] as const) {
+    const s = notified(over);
+    const dir = await create(s);
+    const id = loadState(dir).id;
+    assert.deepEqual(s.popups, [`Run ${id} needs your approval`]);
+    await approve(s.deps, dir);
+    await drive(s.deps, dir);
+    assert.deepEqual(s.popups, [`Run ${id} needs your approval`, `Run ${id} ${ending}`]);
+    if (ending !== 'shipped') continue;
+    await rollbackRun(s.deps, dir);
+    assert.equal(s.popups.at(-1), `Run ${id} was rolled back`);
+  }
+});
+
+test('shouldNotifyWhenARunCrashes', async () => {
+  const s = notified({ crashVerifyOnce: true });
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await assert.rejects(drive(s.deps, dir), /killed/);
+  assert.equal(s.popups.at(-1), `Run ${loadState(dir).id} stopped with an error`);
+});
+
+test('shouldNotNotifyWhenThereWasNothingToDo', async () => {
+  const s = notified();
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  const before = s.popups.length;
+  await drive(s.deps, dir);
+  assert.equal(s.popups.length, before);
+});

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { toolCommand, prepareHome, type ToolName } from '../src/adapters/tools.ts';
+import { popupScript } from '../src/adapters/notify.ts';
 import { dockerArgs } from '../src/adapters/docker.ts';
 
 const tools: ToolName[] = ['claude', 'agy', 'opencode'];
@@ -92,4 +93,10 @@ test('shouldDenyEverythingOutsideTheWorkingFolderWhenOpencodeOnlyReads', () => {
   const rules = JSON.parse(readFileSync(new URL('../image/opencode-read.json', import.meta.url), 'utf8')).permission;
   for (const tool of ['external_directory', 'bash', 'edit', 'webfetch']) assert.equal(rules[tool], 'deny', tool);
   assert.equal(toolCommand('opencode', 'm', 'p', [], 'write')[0], 'opencode');
+});
+
+test('shouldDropQuotesAndSymbolsWhenBuildingThePopupScript', () => {
+  const script = popupScript("Run 2026-12-01-ab'12 needs $(calc) `your` answer;\"");
+  assert.ok(script.includes("'Run 2026-12-01-ab12 needs calc your answer'"), script);
+  assert.equal(script.match(/calc/g)!.length, 1);
 });

@@ -20,6 +20,7 @@ export interface Settings { limits: Limits & { stepMinutes: number; shipAgentRun
 export interface Deps {
   root: string; settings: Settings; run: RunContainer; remove: (name: string) => void;
   home: AgentDeps['home']; say: (message: string) => void;
+  notify?: (message: string) => void; // when a run stops; fixed words and the run id only
   remote: (dir: string, state: RunState) => Remote;
   checkShip: (repo: string, branch: string, base: string) => string;
 }
@@ -281,8 +282,28 @@ function record(deps: Deps, dir: string, state: RunState, event: Line['event'], 
   });
 }
 
+/** Pops up if the work dies: nobody may be watching the terminal. */
+async function watched<T>(deps: Deps, dir: string, work: () => Promise<T>): Promise<T> {
+  try { return await work(); }
+  catch (error) {
+    deps.notify?.(`Run ${basename(dir)} stopped with an error`);
+    throw error;
+  }
+}
+
+const STOPPED: Partial<Record<RunState['phase'], string>> = {
+  'awaiting-approval': 'needs your approval', escalated: 'needs your answer', preview: 'has a preview ready',
+  shipped: 'shipped', reverted: 'was rolled back',
+};
+const notifyStop = (deps: Deps, state: RunState) => {
+  const words = STOPPED[state.phase];
+  if (words) deps.notify?.(`Run ${state.id} ${words}`);
+};
+
 /** Works until there is a preview, a shipped change, a question, or done.md waiting for approval. */
-export async function drive(deps: Deps, dir: string): Promise<void> {
+export const drive = (deps: Deps, dir: string): Promise<void> => watched(deps, dir, () => work(deps, dir));
+
+async function work(deps: Deps, dir: string): Promise<void> {
   let state = loadState(dir);
   const steps = { defining: define, building: build, verifying: check, fixing, attacking, shipping } as const;
   let worked = false;
@@ -295,6 +316,7 @@ export async function drive(deps: Deps, dir: string): Promise<void> {
     try { state = await steps[phase as keyof typeof steps](deps, dir, state); }
     finally { clearInterval(still); }
   }
+  if (worked) notifyStop(deps, state);
   const kind = state.escalation?.kind;
   const shipDecision = kind === 'protected' || kind === 'confidence';
   const unconfirmed = kind === 'ship' && state.pushed !== null;
@@ -339,7 +361,7 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
   cloneAt(source, commit, join(dir, 'work'));
   writeFileSync(join(dir, 'project.json'), JSON.stringify(settings, null, 2));
   deps.say(`Run ${id}: measuring the tests that pass today…`);
-  await measureBaseline(verifyDeps(deps, dir), dir, id, commit, settings);
+  await watched(deps, dir, () => measureBaseline(verifyDeps(deps, dir), dir, id, commit, settings));
   const limits = threshold === null ? deps.settings.limits
     : { ...deps.settings.limits, agentRuns: deps.settings.limits.shipAgentRuns ?? 20 };
   saveState(dir, newRun(id, goal, source, commit, limits, threshold));
@@ -402,7 +424,9 @@ export async function rollbackRun(deps: Deps, dir: string): Promise<void> {
   const state = loadState(dir);
   if (!state.pushed || !(state.phase === 'shipped' || state.escalation?.kind === 'ship'))
     throw new Error(`there is nothing to roll back: the run is ${state.phase}`);
-  const next = await rollback(deps.remote(dir, state), state, (s, e) => apply(dir, s, e), SHIP_WAIT, 'you asked');
+  const next = await watched(deps, dir, () =>
+    rollback(deps.remote(dir, state), state, (s, e) => apply(dir, s, e), SHIP_WAIT, 'you asked'));
+  notifyStop(deps, next);
   if (next.phase === 'reverted') record(deps, dir, next, 'rollback');
   deps.say(next.phase === 'reverted' ? next.note! : readFileSync(join(dir, 'escalation.md'), 'utf8'));
 }
