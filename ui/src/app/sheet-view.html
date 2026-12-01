@@ -40,6 +40,8 @@
       }
     }
 
+    <p class="tally">{{ tally() }}</p>
+
     @if (s.need === 'ship' || s.need === 'verdict' || s.need === 'answer') {
       <section>
         <h2>This build</h2>
@@ -49,7 +51,6 @@
 
     <section>
       <h2>Criteria</h2>
-      <p class="tally">{{ tally() }}</p>
       <ol class="criteria">
         @for (c of s.criteria; track c.id) {
           <li [value]="c.id">
@@ -70,13 +71,9 @@
       @switch (s.need) {
         @case ('ship') {
           <ul class="open">@for (line of attack().open; track $index) { <li>{{ line }}</li> }</ul>
-          @if (attack().unchecked.length) {
-            <p>Not checked</p><ul class="unchecked">@for (item of attack().unchecked; track $index) { <li>{{ item }}</li> }</ul>
+          @if (attack().unchecked.length || attack().concerns.length) {
+            <p class="more">{{ below() }}</p>
           }
-          @if (attack().concerns.length) {
-            <p>Concerns</p><ul class="concerns">@for (item of attack().concerns; track $index) { <li>{{ item }}</li> }</ul>
-          }
-          @if (attack().raw) { <details><summary>Every attack test</summary><pre class="prose">{{ attack().raw }}</pre></details> }
         }
         @case ('approval') { <p>{{ s.rehearsal ? 'Rehearsal on today’s code' : 'The new tests were not rehearsed.' }}</p>
           @if (s.rehearsal) { <pre class="prose">{{ s.rehearsal }}</pre> } }
@@ -147,6 +144,17 @@
       @if (refused()) { <p role="alert">{{ refused() }}</p> }
       <p role="status">{{ sent() }}</p>
     </div>
+    @if (s.need === 'ship' && (attack().unchecked.length || attack().concerns.length || attack().raw)) {
+      <div class="notes detail">
+        @if (attack().unchecked.length) {
+          <p>Not checked</p><ul class="unchecked">@for (item of attack().unchecked; track $index) { <li>{{ item }}</li> }</ul>
+        }
+        @if (attack().concerns.length) {
+          <p>Concerns</p><ul class="concerns">@for (item of attack().concerns; track $index) { <li>{{ item }}</li> }</ul>
+        }
+        @if (attack().raw) { <details><summary>Every attack test</summary><pre class="prose">{{ attack().raw }}</pre></details> }
+      </div>
+    }
   </aside>
 </article>
 

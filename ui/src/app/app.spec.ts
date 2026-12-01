@@ -195,7 +195,7 @@ describe('the sheets', () => {
       'Attack tests:\na.spec.ts "one": passed\nb.spec.ts "two; three": failed, judged unsure\nc.spec.ts "four": failed, judged wrong\n' +
       'The judge could not tell.\nNot checked: real speakers; Safari\nConcerns: clock may stall' } })]);
     await open();
-    const notes = el().querySelector('.notes')!;
+    const notes = el().querySelector('.margin')!;
     const open_ = [...notes.querySelectorAll('.open li')].map((li) => li.textContent!.trim());
     expect(open_).toEqual(['2 of 3 attack tests failed (1 unsure, 1 wrong).', 'Protected files changed: src/app.ts', 'No confidence score.']);
     expect([...notes.querySelectorAll('.unchecked li')].map((li) => li.textContent)).toEqual(['real speakers', 'Safari']);
@@ -203,10 +203,18 @@ describe('the sheets', () => {
     expect(notes.querySelector('details')!.textContent).toContain('The judge could not tell.');
   });
 
+  it('shouldPutTheSignOffAfterWhatIsOpenAndBeforeTheLongLists', async () => {
+    serve([sheet({ attack: { confidence: null, protected: [], notes: 'Not checked: speakers; Safari\nConcerns: clock' } })]);
+    await open();
+    const order = [...el().querySelectorAll('.margin .open, .margin .sign, .margin .unchecked')].map((e) => e.className);
+    expect(order).toEqual(['open', 'sign', 'unchecked']);
+    expect(el().querySelector('.margin .more')!.textContent).toBe('Below: 2 not checked, 1 concern.');
+  });
+
   it('shouldWordTheStopAndSayWhatIsOnTheBranch', async () => {
     serve([sheet({ need: 'stopped-ship', stopKind: 'ship', pushed: 'dda6887aaaaa', progress: '14:56 shipped' })]);
     await open();
-    const notes = el().querySelector('.notes')!.textContent!;
+    const notes = el().querySelector('.margin')!.textContent!;
     expect(notes).toContain('On main: commit dda6887.');
     expect(notes).toContain('Last progress line: 14:56 shipped');
     expect(notes).not.toContain('Stopped: ship');
@@ -217,6 +225,8 @@ describe('the sheets', () => {
     await open();
     const headings = [...el().querySelectorAll('.body h2')].map((h) => h.textContent);
     expect(headings).toEqual(['This build', 'Criteria']);
+    const body = [...el().querySelectorAll('.body .tally, .body h2')].map((e) => e.textContent);
+    expect(body[0]).toBe('All 1 criteria pass.');
     const link = el().querySelector('figure a')!;
     expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['blob:shot', '_blank']);
   });

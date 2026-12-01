@@ -43,6 +43,12 @@ export class SheetView {
   unsure = computed(() => this.sheet().criteria.filter((c) => c.status === 'unsure'));
   attack = computed(() => attackSummary(this.sheet()));
   STOPS = STOPS;
+  below = computed(() => {
+    const { unchecked, concerns } = this.attack();
+    const parts = [...(unchecked.length ? [`${unchecked.length} not checked`] : []),
+      ...(concerns.length ? [`${concerns.length} concern${concerns.length === 1 ? '' : 's'}`] : [])];
+    return `Below: ${parts.join(', ')}.`;
+  });
 
   constructor() {
     // A confirmation describes one version of the run: if the run moves on, it is withdrawn.
