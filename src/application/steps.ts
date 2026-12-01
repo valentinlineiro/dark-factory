@@ -31,8 +31,16 @@ const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 const fresh = (path: string) => { rmSync(path, { recursive: true, force: true }); mkdirSync(path, { recursive: true }); return path; };
 const stepMs = (deps: Deps) => deps.settings.limits.stepMinutes * 60_000;
-const verifyDeps = (deps: Deps): VerifyDeps =>
-  ({ run: deps.run, remove: deps.remove, home: deps.home, judgePicks: deps.settings.roles.judge, stepTimeoutMs: stepMs(deps) });
+const verifyDeps = (deps: Deps, dir: string): VerifyDeps => ({ run: deps.run, remove: deps.remove, home: deps.home,
+  judgePicks: deps.settings.roles.judge, stepTimeoutMs: stepMs(deps), say: reporter(deps, dir) });
+const STILL_MS = 5 * 60_000;
+
+/** One timed progress line, to the terminal and to progress.log. Its text can come from a model or a container. */
+export const reporter = (deps: Deps, dir: string) => (message: string): void => {
+  const line = `${new Date().toTimeString().slice(0, 5)}  ${message.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')}`;
+  deps.say(line);
+  try { appendFileSync(join(dir, 'progress.log'), `${line}\n`); } catch { /* progress never stops a run */ }
+};
 const project = (dir: string): Project => JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
 const criteria = (dir: string, from: string) => parseCriteria(JSON.parse(readOutput(join(dir, from), 'criteria.json')));
 
@@ -76,7 +84,7 @@ const gaveUp = (state: RunState, role: Role, reason: string): Event =>
 async function agent<T>(deps: Deps, dir: string, state: RunState, role: 'definer' | 'builder',
   prompt: string, mounts: { host: string; path: string; readOnly: boolean }[], parse: (v: unknown) => T) {
   const started = Date.now();
-  const result = await runRole({ run: deps.run, home: deps.home, picks: deps.settings.roles[role] }, {
+  const result = await runRole({ run: deps.run, home: deps.home, say: reporter(deps, dir), picks: deps.settings.roles[role] }, {
     runId: state.id, role, prompt, workdir: '/src', mounts, images: [], timeoutMs: stepMs(deps),
     maxAttempts: state.maxAgentRuns - state.agentRuns, parse,
   });
@@ -124,13 +132,14 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
 
 async function rehearsed(deps: Deps, dir: string, state: RunState): Promise<RunState> {
   const started = Date.now();
-  const { summary, defects, attempts } = await rehearse(verifyDeps(deps), dir, state, project(dir), criteria(dir, 'done'));
+  const { summary, defects, attempts } = await rehearse(verifyDeps(deps, dir), dir, state, project(dir), criteria(dir, 'done'));
   const after = charged(dir, state, 'judge', attempts, Date.now() - started);
   const faults = defects.map((d) => `- ${d}`).join('\n');
   writeFileSync(join(dir, 'rehearsal.md'), `${summary}\n${faults ? `\nFaults found in the tests:\n${faults}\n` : ''}`);
   const sentBack = readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"sentBack":true')).length;
   const again = defects.length > 0 && sentBack < SEND_BACKS && limitReached(after) === null;
   log(dir, { kind: 'rehearsal', summary, defects, sentBack: again });
+  reporter(deps, dir)(`tests rehearsed: ${summary}${again ? ` ${defects.length} fault(s) sent back to the definer.` : ''}`);
   const defined = apply(dir, after, { type: 'defined' });
   if (!again) return defined;
   return apply(dir, defined, { type: 'redefine', note: [state.note,
@@ -172,7 +181,7 @@ async function fixing(deps: Deps, dir: string, state: RunState): Promise<RunStat
   rmSync(proposal, { recursive: true, force: true });
   cpSync(out, proposal, { recursive: true });
   const started = Date.now();
-  const bad = await weakened(verifyDeps(deps), dir, state.id, project(dir), proposal);
+  const bad = await weakened(verifyDeps(deps, dir), dir, state.id, project(dir), proposal);
   const checked = charged(dir, after, 'definer', [], Date.now() - started);
   if (bad) return refuse(checked, bad);
   const change = testsDiff(dir);
@@ -213,7 +222,7 @@ async function check(deps: Deps, dir: string, state: RunState): Promise<RunState
   if (limit && list.some((c) => c.kind === 'judged'))
     return apply(dir, state, { type: 'limit', role: 'judge', reason: limit });
   const started = Date.now();
-  const outcome = await verify(verifyDeps(deps), dir, state, project(dir), list);
+  const outcome = await verify(verifyDeps(deps, dir), dir, state, project(dir), list);
   const after = charged(dir, state, 'judge', outcome.attempts, Date.now() - started);
   if ('noTool' in outcome) return apply(dir, after, gaveUp(after, 'judge', outcome.noTool));
   const { results, report, failedTests } = outcome;
@@ -222,12 +231,15 @@ async function check(deps: Deps, dir: string, state: RunState): Promise<RunState
   const candidates = repeated(entries(dir), state.commit!, failedTests, version).filter((title) => !proven.has(title));
   log(dir, { kind: 'checks', results, commit: state.commit, failedTests });
   writeFileSync(join(dir, 'report.txt'), report);
+  const failing = results.filter((r) => r.status !== 'pass').map((r) => r.id);
+  reporter(deps, dir)(`checks: ${results.length - failing.length} of ${results.length} criteria pass` +
+    (failing.length ? `; not passing: ${failing.join(', ')}` : ''));
   const verified: Event = { type: 'verified', results, report };
   if (!candidates.length || !results.some((r) => r.status === 'fail') || limitReached(after))
     return apply(dir, after, verified);
 
   const asked = Date.now();
-  const { verdicts, attempts } = await suspect(verifyDeps(deps), dir, after, candidates);
+  const { verdicts, attempts } = await suspect(verifyDeps(deps, dir), dir, after, candidates);
   const looked = charged(dir, after, 'judge', attempts, Date.now() - asked);
   log(dir, { kind: 'suspect', version, titles: candidates, verdicts });
   const fault = verdicts.filter((v) => v.fault === 'test').map((v) => `"${v.title}": ${v.why}`).join('\n');
@@ -251,7 +263,7 @@ async function attacking(deps: Deps, dir: string, state: RunState): Promise<RunS
   if (limit) return apply(dir, state, { type: 'limit', role: 'attacker', reason: limit });
   const started = Date.now();
   const settings = project(dir);
-  const outcome = await attack({ ...verifyDeps(deps), attackerPicks: deps.settings.roles.attacker },
+  const outcome = await attack({ ...verifyDeps(deps, dir), attackerPicks: deps.settings.roles.attacker },
     dir, state, settings, settings.ship!.protected ?? []);
   const after = charged(dir, state, 'attacker', outcome.attempts, Date.now() - started);
   if ('noTool' in outcome) return apply(dir, after, gaveUp(after, 'attacker', outcome.noTool));
@@ -276,8 +288,12 @@ export async function drive(deps: Deps, dir: string): Promise<void> {
   let worked = false;
   while (state.phase in steps) {
     worked = true;
-    deps.say(`${state.phase}… (build ${state.builds}, ${state.agentRuns} agent runs)`);
-    state = await steps[state.phase as keyof typeof steps](deps, dir, state);
+    const report = reporter(deps, dir), phase = state.phase;
+    report(`${phase} (build ${state.builds}, ${state.agentRuns} agent runs)`);
+    let minutes = 0;
+    const still = setInterval(() => report(`still ${phase} (${minutes += STILL_MS / 60_000} min)`), STILL_MS).unref();
+    try { state = await steps[phase as keyof typeof steps](deps, dir, state); }
+    finally { clearInterval(still); }
   }
   const kind = state.escalation?.kind;
   const shipDecision = kind === 'protected' || kind === 'confidence';
@@ -323,7 +339,7 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
   cloneAt(source, commit, join(dir, 'work'));
   writeFileSync(join(dir, 'project.json'), JSON.stringify(settings, null, 2));
   deps.say(`Run ${id}: measuring the tests that pass today…`);
-  await measureBaseline(verifyDeps(deps), dir, id, commit, settings);
+  await measureBaseline(verifyDeps(deps, dir), dir, id, commit, settings);
   const limits = threshold === null ? deps.settings.limits
     : { ...deps.settings.limits, agentRuns: deps.settings.limits.shipAgentRuns ?? 20 };
   saveState(dir, newRun(id, goal, source, commit, limits, threshold));

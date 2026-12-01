@@ -31,7 +31,7 @@ export async function suspect(deps: VerifyDeps, dir: string, state: RunState, ti
   writeFileSync(join(view, 'diff.patch'), diff(join(dir, 'host.git'), state.baseCommit, state.commit!));
   const images = viewports.flatMap((v) => existsSync(join(view, 'shots', v))
     ? readdirSync(join(view, 'shots', v)).map((name) => `/view/shots/${v}/${name}`) : []);
-  const judged = await runRole({ run: deps.run, home: deps.home, picks: deps.judgePicks }, {
+  const judged = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: deps.judgePicks }, {
     runId: state.id, role: 'judge', workdir: '/view', mounts: [{ host: view, path: '/view', readOnly: true }], images,
     prompt: [readFileSync(join(factory, 'prompts/suspect.md'), 'utf8'), `Goal: ${state.goal}`,
       `Tests that failed two builds in a row:\n${JSON.stringify(titles, null, 2)}`,

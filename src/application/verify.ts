@@ -17,7 +17,7 @@ export interface Project {
 }
 export interface VerifyDeps {
   run: RunContainer; remove: (name: string) => void; home: AgentDeps['home']; judgePicks: Pick[];
-  stepTimeoutMs?: number;
+  stepTimeoutMs?: number; say?: AgentDeps['say'];
 }
 export type VerifyOutcome =
   /** failedTests: titles that did not pass; empty when the check ended before the tests ran. */
@@ -259,7 +259,7 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
     `Screenshots (open every one):\n${images.join('\n')}`,
   ].join('\n\n');
 
-  const judge = await runRole({ run: deps.run, home: deps.home, picks: deps.judgePicks }, {
+  const judge = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: deps.judgePicks }, {
     runId: state.id, role: 'judge', prompt, workdir: '/evidence',
     mounts: [{ host: evidence, path: '/evidence', readOnly: true }], images,
     timeoutMs: deps.stepTimeoutMs ?? 1_800_000, excludeVendor: state.builderVendor ?? undefined,

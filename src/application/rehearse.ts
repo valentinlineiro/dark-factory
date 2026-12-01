@@ -43,7 +43,7 @@ export async function rehearse(deps: VerifyDeps, dir: string, state: RunState, p
   writeFileSync(join(view, 'output.txt'), output);
   const images = viewports.flatMap((v) => existsSync(join(view, 'shots', v))
     ? readdirSync(join(view, 'shots', v)).map((name) => `/view/shots/${v}/${name}`) : []);
-  const reviewed = await runRole({ run: deps.run, home: deps.home, picks: deps.judgePicks }, {
+  const reviewed = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: deps.judgePicks }, {
     runId: state.id, role: 'judge', workdir: '/view', mounts: [{ host: view, path: '/view', readOnly: true }], images,
     prompt: [readFileSync(join(factory, 'prompts/rehearsal.md'), 'utf8'), `Goal: ${state.goal}`, summary,
       `Screenshots:\n${images.join('\n') || 'none'}`].join('\n\n'),

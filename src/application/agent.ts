@@ -10,6 +10,7 @@ export interface AgentDeps {
   run: RunContainer;
   home: (tool: ToolName) => { path: string; dispose: () => void };
   picks: Pick[];
+  say?: (message: string) => void; // progress, as each attempt starts and ends
 }
 export interface RoleRequest<T> {
   runId: string; role: Role; prompt: string; workdir: string; mounts: Mount[]; images: string[];
@@ -22,6 +23,8 @@ export type RoleResult<T> =
 // Retrying the same tool will not help with these.
 const UNAVAILABLE = /not logged in|authentication (required|failed)|model unavailable|quota|rate.?limit|usage limit|insufficient balance|out of (usage )?credits/i;
 
+const minutes = (ms: number) => Math.round(ms / 60_000);
+
 export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<RoleResult<T>> {
   const attempts: Attempt[] = [];
   const max = req.maxAttempts ?? Infinity;
@@ -33,6 +36,7 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
     for (let tries = 0; tries < 2 && attempts.length < max; tries++) {
       const home = deps.home(tool);
       let result;
+      deps.say?.(`${req.role} started: ${tool} ${model}`);
       try {
         result = await deps.run({
           name: `df-${req.runId}-${req.role}`,
@@ -48,7 +52,9 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
       attempts.push(attempt);
       if (result.code === 0 && !result.timedOut) {
         try {
-          return { ok: true, value: req.parse(extractJson(result.stdout)), vendor, attempts };
+          const value = req.parse(extractJson(result.stdout));
+          deps.say?.(`${req.role} finished (${minutes(result.ms)} min)`);
+          return { ok: true, value, vendor, attempts };
         } catch (e) {
           attempt.error = `unusable answer: ${(e as Error).message}`;
           rejected = `\n\nYour previous answer was rejected: ${(e as Error).message}. Answer again, with that fixed.`;
@@ -58,6 +64,7 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
         const tail = (result.stdout + result.stderr).trim().slice(-300);
         attempt.error = result.timedOut ? 'timed out' : `exit ${result.code}: ${tail}`;
       }
+      deps.say?.(`${req.role} failed after ${minutes(result.ms)} min: ${attempt.error.split('\n')[0]}`);
       reason = `${tool} ${model}: ${attempt.error}`;
       if (UNAVAILABLE.test(attempt.error)) break;
     }
