@@ -40,6 +40,9 @@ go to the builder; success is never reported with a failing or unjudged criterio
 - The program refuses the proposal unless:
   - only files under `tests/` changed (done.md, sketch.md and criteria.json are identical)
   - every criterion's test title still exists
+  - no attack test changed (added after review: it records a defect already ruled real, and is not
+    suspected automatically either)
+  - the locked tests themselves ran on today's code
   - no test that fails on today's code passes on it with the proposal (both sets are run on today's code)
 - The run then waits. The user sees the reason, the diff of the tests (also saved as
   `runs/<id>/test-fix.diff`) and what is next:

@@ -5,7 +5,7 @@ instructions.
 
 - Change only files under /done/tests. Leave done.md, sketch.md and criteria.json untouched.
 - Change only what the fault needs. Never weaken, remove or skip an assertion to make a build pass.
-- Keep every test title as it is.
+- Keep every test title as it is. Leave files named attack-* untouched.
 - A test that fails on the code in /src must still fail on it.
 - Check the timing of every screenshot you move: at least 1.5 s away from the next change on screen.
 

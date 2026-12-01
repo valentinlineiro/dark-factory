@@ -10,7 +10,7 @@ import { charge, limitReached, newRun, step, type Event, type Limits, type Role,
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 import { attack } from './attack.ts';
 import { rehearse } from './rehearse.ts';
-import { changesTests, missingTitle, proposalError, repeated, suspect, testsDiff, weakened } from './suspect.ts';
+import { changesTests, isAttack, missingTitle, proposalError, repeated, suspect, testsDiff, weakened } from './suspect.ts';
 import { rollback, ship } from './ship.ts';
 import { appendRecord, type Line } from '../adapters/record.ts';
 import type { Remote } from '../adapters/github.ts';
@@ -218,7 +218,8 @@ async function check(deps: Deps, dir: string, state: RunState): Promise<RunState
   if ('noTool' in outcome) return apply(dir, after, gaveUp(after, 'judge', outcome.noTool));
   const { results, report, failedTests } = outcome;
   const version = sha(join(dir, 'frozen.json'));
-  const candidates = repeated(entries(dir), state.commit!, failedTests, version);
+  const proven = new Set(list.filter(isAttack).map((c) => c.testTitle));
+  const candidates = repeated(entries(dir), state.commit!, failedTests, version).filter((title) => !proven.has(title));
   log(dir, { kind: 'checks', results, commit: state.commit, failedTests });
   writeFileSync(join(dir, 'report.txt'), report);
   const verified: Event = { type: 'verified', results, report };

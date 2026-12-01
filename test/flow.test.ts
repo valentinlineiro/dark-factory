@@ -4,11 +4,11 @@ import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, existsSync, read
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { repeated } from '../src/application/suspect.ts';
+import { proposalError, repeated, testsDiff } from '../src/application/suspect.ts';
 import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, type Deps, type Settings } from '../src/application/steps.ts';
 import { readRecord, summary } from '../src/adapters/record.ts';
 import type { Remote } from '../src/adapters/github.ts';
-import { loadState } from '../src/adapters/store.ts';
+import { hashTree, loadState } from '../src/adapters/store.ts';
 import type { ContainerRequest } from '../src/adapters/docker.ts';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -23,7 +23,9 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** What the judge says of a test that failed twice. */
   suspect?: 'test' | 'build' | 'garbled';
   /** What the definer proposes when asked to fix a test; killedFixing: the factory dies the first time. */
-  fix?: 'good' | 'edits-done' | 'passes-today' | 'deletes'; killedFixing?: boolean } = {}) {
+  fix?: 'good' | 'edits-done' | 'passes-today' | 'deletes'; killedFixing?: boolean;
+  /** The locked tests do not load on today's code. */
+  lockedBroken?: boolean } = {}) {
   let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
@@ -120,7 +122,10 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
           writeFileSync(join(shots, 'real.png'), 'png');
           symlinkSync('/home/agent/login', join(shots, 'login.png'));
         }
-        for (const p of ['ipad', 'phone'])
+        if (over.lockedBroken && results.includes('locked-results'))
+          for (const p of ['ipad', 'phone'])
+            writeFileSync(join(results, `report-${p}.json`), JSON.stringify({ suites: [], errors: [{ message: 'SyntaxError' }] }));
+        else for (const p of ['ipad', 'phone'])
           writeFileSync(join(host(req, '/results'), `report-${p}.json`),
             JSON.stringify({ suites: [{ specs: titles.map((title) => ({ title, tests: [{ status }] })) }] }));
       }
@@ -402,6 +407,46 @@ test('shouldStillAttackBeforeShippingWhenAFixWasApproved', async () => {
   await drive(s.deps, dir);
   assert.equal(loadState(dir).phase, 'shipped');
   assert.ok(s.calls.some((c) => c.name.endsWith('-attacker')));
+});
+
+test('shouldRefuseAFixWhenTheLockedTestsCannotRunOnTodaysCode', async () => {
+  const { dir } = await builtThrough({ broken: true, suspect: 'test', lockedBroken: true });
+  assert.equal(loadState(dir).escalation?.kind, 'fix-refused');
+  assert.match(loadState(dir).escalation!.question, /locked tests did not run/);
+});
+
+test('shouldNotSuspectATestThatAnAttackProved', async () => {
+  const s = setup({ broken: true, suspect: 'test' });
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  writeFileSync(join(dir, 'frozen/criteria.json'),
+    '[{"id":1,"kind":"test","text":"Attack test: works","testTitle":"works"}]');
+  writeFileSync(join(dir, 'frozen.json'), JSON.stringify(hashTree(join(dir, 'frozen'))));
+  await drive(s.deps, dir);
+  assert.deepEqual(s.logged(dir).find((l) => l.kind === 'suspect').titles, ['later']);
+});
+
+const proposal = (attack: string, extra?: Buffer) => {
+  const dir = mkdtempSync(join(tmpdir(), 'df-fix-'));
+  for (const [folder, body] of [['frozen', 'locked'], ['fix', attack]]) {
+    mkdirSync(join(dir, folder, 'tests'), { recursive: true });
+    writeFileSync(join(dir, folder, 'criteria.json'), '[{"id":1,"kind":"judged","text":"t","inspect":"i","failsWhen":"f","shots":["a.png"]}]');
+    writeFileSync(join(dir, folder, 'tests/attack-1-a.spec.ts'), body);
+  }
+  if (extra) writeFileSync(join(dir, 'fix/tests/helper.ts'), extra);
+  return dir;
+};
+
+test('shouldRefuseAFixThatTouchesAnAttackTest', () => {
+  const same = proposal('locked');
+  assert.equal(proposalError(same, join(same, 'fix')), null);
+  const loosened = proposal('looser');
+  assert.match(proposalError(loosened, join(loosened, 'fix'))!, /attack test/);
+});
+
+test('shouldShowEveryChangedLineEvenInAFileWithBinaryBytes', () => {
+  const dir = proposal('locked', Buffer.from('export const limit = 999;\u0000\n'));
+  assert.match(testsDiff(dir), /limit = 999/);
 });
 
 async function run(s: ReturnType<typeof setup>) {

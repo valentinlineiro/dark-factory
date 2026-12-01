@@ -245,3 +245,11 @@ test('shouldRefuseToSuspectATestWhenTheRunHasPushed', () => {
 test('shouldRefuseToApproveAFixWhenNoneIsWaiting', () => {
   assert.throws(() => step(failThreeTimes(), { type: 'fixApproved' }), InvalidTransition);
 });
+
+test('shouldRefuseToSuspectATestWhileARedefinitionIsStuck', () => {
+  const redefining = step(built(building()), { type: 'redefine', note: 'criterion 1 is wrong' });
+  const asking = step(redefining, { type: 'asked', role: 'definer', question: 'which one?' });
+  assert.throws(() => step(asking, { type: 'suspect', fault: 'x' }), InvalidTransition);
+  const refused = step(suspected(), { type: 'fixRefused', reason: 'r' });
+  assert.equal(step(refused, { type: 'suspect', fault: 'again' }).phase, 'fixing');
+});

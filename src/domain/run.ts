@@ -183,6 +183,9 @@ export function step(state: RunState, event: Event): RunState {
       require('escalated');
       if (!state.commit || state.pushed || state.escalation!.stuck === 'ship')
         throw new InvalidTransition('there is no unshipped build to recheck');
+      // Otherwise a redefinition the user asked for would be dropped and the old criteria passed.
+      if (state.escalation!.stuck === 'definer' && !['faulty-test', 'fix-refused'].includes(state.escalation!.kind))
+        throw new InvalidTransition('the definition of done is being rewritten: answer that first');
       return { ...state, phase: 'fixing', fault: event.fault, escalation: null };
     case 'fixProposed':
       require('fixing');

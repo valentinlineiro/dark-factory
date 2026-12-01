@@ -55,11 +55,18 @@ const testsOnly = (hashes: Record<string, string>, tests: boolean) =>
 export const changesTests = (dir: string, out: string) =>
   testsOnly(hashTree(out), true) !== testsOnly(hashTree(join(dir, 'frozen')), true);
 
+/** An attack test records a defect the judge already ruled real: it is not argued away here. */
+export const isAttack = (c: Criterion) => c.text.startsWith('Attack test: ');
+const attackFiles = (hashes: Record<string, string>) =>
+  JSON.stringify(Object.entries(hashes).filter(([path]) => path.startsWith('tests/attack-')).sort());
+
 /** Why a proposed fix may not be locked. Only tests may differ from what the user approved. */
 export function proposalError(dir: string, out: string): string | null {
   const proposed = hashTree(out);
   if (testsOnly(proposed, false) !== testsOnly(hashTree(join(dir, 'frozen')), false))
     return 'something outside tests/ changed: only the tests may change';
+  if (attackFiles(proposed) !== attackFiles(hashTree(join(dir, 'frozen'))))
+    return 'an attack test was changed, added or removed: leave tests/attack-* as they are';
   const criteria = parseCriteria(JSON.parse(readOutput(join(dir, 'frozen'), 'criteria.json')));
   const missing = missingTitle(out, Object.keys(proposed), criteria);
   return missing === null ? null : `no test titled "${missing}" in tests/`;
@@ -75,6 +82,8 @@ export async function weakened(deps: VerifyDeps, dir: string, id: string, projec
   const before = await onTodaysCode('locked-results', join(dir, 'frozen/tests'));
   const after = await onTodaysCode('proposed-results', join(out, 'tests'));
   if (!before || !after) return 'the tests could not be run on today\'s code to check the proposal';
+  // With nothing to compare against, any proposal would look harmless.
+  if (before.errors.length) return `the locked tests did not run on today's code:\n${before.errors.join('\n')}`;
   if (after.errors.length) return `the proposed tests do not run:\n${after.errors.join('\n')}`;
   const stillFails = new Set(after.failed.map((f) => `${f.viewport} ${f.title}`));
   const lost = before.failed.find((f) => !stillFails.has(`${f.viewport} ${f.title}`));
@@ -82,4 +91,4 @@ export async function weakened(deps: VerifyDeps, dir: string, id: string, projec
 }
 
 export const testsDiff = (dir: string): string =>
-  spawnSync('diff', ['-ruN', 'frozen/tests', 'fix/tests'], { cwd: dir, encoding: 'utf8' }).stdout;
+  spawnSync('diff', ['-ruNa', 'frozen/tests', 'fix/tests'] /* -a: nothing hides as "binary" */, { cwd: dir, encoding: 'utf8' }).stdout;
