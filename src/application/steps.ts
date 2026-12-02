@@ -117,6 +117,8 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
       const size = parseSize(v);
       try {
         const files = Object.keys(hashTree(out));
+        if (files.some((f) => f.startsWith('tests/attack-')))
+          throw new InvalidOutput("files named tests/attack-* are the factory's: name yours otherwise");
         for (const needed of ['done.md', 'sketch.md', 'criteria.json'])
           if (!files.includes(needed)) throw new InvalidOutput(`missing ${needed}`);
         const missing = missingTitle(out, files, criteria(dir, 'out/definer/done'));
@@ -140,7 +142,7 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
 
 /** The user approves the size with everything else, so it goes where they read. */
 function recordSize(dir: string, size: Size): void {
-  const text = readOutput(join(dir, 'done'), 'done.md').replace(/^Size: .*\n\n?/gm, '');
+  const text = readOutput(join(dir, 'done'), 'done.md').replace(/^Size: (?:small bug \(one test\)|full)(?:\r?\n|$)(?:\r?\n)?/gm, '');
   writeFileSync(join(dir, 'done/done.md'), `Size: ${size === 'bug' ? 'small bug (one test)' : 'full'}\n\n${text}`);
   writeFileSync(join(dir, 'size'), size);
 }

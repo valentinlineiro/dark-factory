@@ -124,5 +124,6 @@ export function bugError(criteria: Criterion[], sources: string[]): string | nul
     /(?<![.\w$])test(?:(?:\.(?:only|fail))?\s*\(\s*|\.(?:skip|fixme)\s*\(\s*(?=['"`]))/g,
   )].map((m) => s.slice(m.index + m[0].length)));
   if (calls.length !== 1) return 'a bug takes exactly one test in tests/';
-  return /^(['"]|`(?:[^`$\\]|\\.|\$(?!\{))*`)/.test(calls[0]!) ? null : 'a bug test needs its title written out as a string';
+  const literal = /^(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`$\\]|\\.|\$(?!\{))*`)\s*,/;
+  return literal.test(calls[0]!) ? null : 'a bug test needs its title written out as a string';
 }

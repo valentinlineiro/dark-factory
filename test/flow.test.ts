@@ -27,8 +27,8 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   fix?: 'good' | 'edits-done' | 'passes-today' | 'deletes'; killedFixing?: boolean;
   /** The locked tests do not load on today's code. */
   lockedBroken?: boolean;
-  /** The size the definer answers, and the test file it writes. */
-  size?: string; spec?: string } = {}) {
+  /** The size the definer answers, the test file it writes, and one it names like an attack test. */
+  size?: string; spec?: string; plantsAttack?: boolean } = {}) {
   let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
@@ -89,6 +89,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         writeFileSync(join(done, 'sketch.md'), 'sketch');
         writeFileSync(join(done, 'criteria.json'), '[{"id":1,"kind":"test","text":"works","testTitle":"works"}]');
         writeFileSync(join(done, 'tests/a.spec.ts'), over.spec ?? `test('${over.title ?? 'works'}', () => {})`);
+        if (over.plantsAttack) writeFileSync(join(done, 'tests/attack-more.spec.ts'), "test('more', f)");
         stdout = JSON.stringify({ status: 'defined', size: over.size ?? 'full' });
       } else if (req.name.endsWith('-judge') && req.workdir === '/view' && host(req, '/view').includes('suspect')) {
         stdout = over.suspect === 'garbled' ? 'no idea' : JSON.stringify({ tests: ['works', 'later'].map((title) =>
@@ -663,10 +664,11 @@ test('shouldRejectTheDefinitionWhenTheSizeIsMissing', async () => {
 test('shouldKeepOneSizeLineWhenDoneIsRedefined', async () => {
   const s = setup({ size: 'bug' });
   const dir = await create(s);
-  appendFileSync(join(dir, 'done/done.md'), '\nand quickly');
+  appendFileSync(join(dir, 'done/done.md'), '\nSize: full, this is a feature\nand quickly');
   await approve(s.deps, dir);
   assert.equal(loadState(dir).phase, 'awaiting-approval');
-  assert.equal(read(dir, 'done/done.md').match(/^Size:/gm)!.length, 1);
+  assert.equal(read(dir, 'done/done.md').match(/^Size:/gm)!.length, 2); // the program's and the user's
+  assert.match(read(dir, 'done/done.md'), /Size: full, this is a feature/);
   assert.match(read(dir, 'done/done.md'), /and quickly/);
 });
 
@@ -687,4 +689,10 @@ test('shouldRefuseAFixWhenItGrowsABugPastOneTest', () => {
   assert.match(grown(true, "test('works', f); test('more', f)")!, /exactly one test/);
   assert.equal(grown(true, "test('works', g)"), null);
   assert.equal(grown(false, "test('works', f); test('more', f)"), null);
+});
+
+test('shouldRejectTheDefinitionWhenItNamesATestLikeAnAttackTest', async () => {
+  const dir = await create(setup({ plantsAttack: true }));
+  assert.equal(loadState(dir).phase, 'escalated');
+  assert.match(read(dir, 'escalation.md'), /attack-\* are the factory/);
 });

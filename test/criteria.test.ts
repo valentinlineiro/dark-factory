@@ -87,4 +87,5 @@ test('shouldRefuseABugWhenThereIsMoreThanOneCriterionOrTest', () => {
 test('shouldRefuseABugWhenTheTestTitleIsGenerated', () => {
   assert.match(bugError([one], ['for (const t of ts) test(t, f)'])!, /written out/);
   assert.match(bugError([one], ['for (const t of ts) test(`plays ${t}`, f)'])!, /written out/);
+  assert.match(bugError([one], ["for (const t of ts) test('plays ' + t, f)"])!, /written out/);
 });
