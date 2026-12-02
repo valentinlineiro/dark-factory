@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { diff } from '../adapters/git.ts';
 import { hashTree, readOutput } from '../adapters/store.ts';
-import { parseCriteria, parseSuspects, type Criterion, type Suspect } from '../domain/criteria.ts';
+import { bugError, parseCriteria, parseSuspects, type Criterion, type Suspect } from '../domain/criteria.ts';
 import type { RunState } from '../domain/run.ts';
 import { runRole, type Attempt } from './agent.ts';
 import { failures, noLinks, viewports, withApp, type Project, type VerifyDeps } from './verify.ts';
@@ -42,6 +42,10 @@ export async function suspect(deps: VerifyDeps, dir: string, state: RunState, ti
   return { verdicts: judged.ok ? judged.value : [], attempts: judged.attempts };
 }
 
+/** The text of each test file the definer wrote. Attack tests are added later and do not count. */
+export const testSources = (folder: string, files: string[]) =>
+  files.filter((f) => f.startsWith('tests/') && !f.startsWith('tests/attack-')).map((f) => readOutput(folder, f));
+
 /** The first test criterion whose title no file under tests/ quotes. */
 export function missingTitle(folder: string, files: string[], criteria: Criterion[]): string | null {
   const sources = files.filter((f) => f.startsWith('tests/')).map((f) => readOutput(folder, f)).join('\n');
@@ -69,7 +73,10 @@ export function proposalError(dir: string, out: string): string | null {
     return 'an attack test was changed, added or removed: leave tests/attack-* as they are';
   const criteria = parseCriteria(JSON.parse(readOutput(join(dir, 'frozen'), 'criteria.json')));
   const missing = missingTitle(out, Object.keys(proposed), criteria);
-  return missing === null ? null : `no test titled "${missing}" in tests/`;
+  if (missing !== null) return `no test titled "${missing}" in tests/`;
+  const size = join(dir, 'size'); // runs made before sizing have none
+  if (!existsSync(size) || readFileSync(size, 'utf8') !== 'bug') return null;
+  return bugError(criteria.filter((c) => !isAttack(c)), testSources(out, Object.keys(proposed)));
 }
 
 /** Runs the locked and the proposed tests on today's code: a fix must not make a failing test pass there. */

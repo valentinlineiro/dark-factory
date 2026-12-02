@@ -14,6 +14,15 @@ The repository is at /src (read-only). Write your files into /done:
   the app's own file loading, when the shipped data cannot exercise a criterion. Never copy
   licensed or user scores into a test.
 
+First, size the goal:
+- "bug": existing behaviour is broken and the goal asks only to fix it.
+- "full": anything else, or any doubt.
+
+For a bug, write exactly one criterion and exactly one test(), with its title written out as a
+string, no loop. It reproduces the bug and fails on today's code. Add no criteria for what must keep
+working: the repository's own tests and later checks cover that. If the bug is only visual, the one
+criterion is "judged" and the one test takes its screenshot. Keep done.md short.
+
 Rules:
 - Every "test" criterion has a test with exactly that title.
 - Every "judged" criterion's shots are taken by a test: page.screenshot({ path: process.env.SHOTS + '/name.png' }).
@@ -30,4 +39,4 @@ Rules:
   ambiguous in a way that changes what gets built, ask instead of writing something vague.
 
 Reply with only this JSON:
-{"status":"defined"} or {"status":"asked","question":"..."}
+{"status":"defined","size":"bug"} or {"status":"defined","size":"full"} or {"status":"asked","question":"..."}
