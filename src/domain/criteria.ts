@@ -107,3 +107,22 @@ export function parseJudgement(v: unknown, judged: Criterion[]): CriterionResult
     return { id, status, evidence }; // built field by field: the judge cannot claim a user ruling
   });
 }
+
+export type Size = 'bug' | 'full';
+
+export function parseSize(v: unknown): Size {
+  const size = object(v).size;
+  need(size === 'bug' || size === 'full', 'definer must say size: "bug" or "full"');
+  return size as Size;
+}
+
+/** What keeps a definition from being a small bug's. sources: the text of each test file. */
+export function bugError(criteria: Criterion[], sources: string[]): string | null {
+  if (criteria.length !== 1) return 'a bug takes exactly one criterion; if it needs more, answer size "full"';
+  // ponytail: reads the source text, so a renamed `test` or one in a comment fools it; ask Playwright to list if that happens
+  const calls = sources.flatMap((s) => [...s.matchAll(
+    /(?<![.\w$])test(?:(?:\.(?:only|fail))?\s*\(\s*|\.(?:skip|fixme)\s*\(\s*(?=['"`]))/g,
+  )].map((m) => s.slice(m.index + m[0].length)));
+  if (calls.length !== 1) return 'a bug takes exactly one test in tests/';
+  return /^(['"]|`(?:[^`$\\]|\\.|\$(?!\{))*`)/.test(calls[0]!) ? null : 'a bug test needs its title written out as a string';
+}

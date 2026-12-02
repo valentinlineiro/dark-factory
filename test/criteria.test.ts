@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCriteria, extractJson, parseDefiner, parseBuilder, parseJudgement, InvalidOutput, type Criterion, parseSuspects } from '../src/domain/criteria.ts';
+import { parseCriteria, parseSize, bugError, extractJson, parseDefiner, parseBuilder, parseJudgement, InvalidOutput, type Criterion, parseSuspects } from '../src/domain/criteria.ts';
 
 const judged: Criterion = { id: 2, kind: 'judged', text: 'two hands', inspect: 'fingers', failsWhen: 'blobs', shots: ['a.png'] };
 
@@ -56,4 +56,35 @@ test('shouldTreatAnUnansweredTestAsUnsure', () => {
   const answer = { tests: [{ title: 'a', fault: 'test', why: 'shot too late' }, { title: 'b', fault: 'maybe' }] };
   assert.deepEqual(parseSuspects(answer, ['a', 'b', 'c']).map((v) => v.fault), ['test', 'unsure', 'unsure']);
   assert.throws(() => parseSuspects({}, ['a']), InvalidOutput);
+});
+
+const one: Criterion = { id: 1, kind: 'test', text: 'plays', testTitle: 'plays' };
+
+test('shouldRequireASizeWhenTheDefinerDefines', () => {
+  assert.equal(parseSize({ status: 'defined', size: 'bug' }), 'bug');
+  assert.equal(parseSize({ status: 'defined', size: 'full' }), 'full');
+  assert.throws(() => parseSize({ status: 'defined' }), InvalidOutput);
+  assert.throws(() => parseSize({ status: 'defined', size: 'small' }), InvalidOutput);
+});
+
+test('shouldAcceptABugWhenThereIsOneCriterionAndOneTest', () => {
+  const spec = `test.describe('d', () => {
+    test.beforeEach(async () => {});
+    test('plays', async () => { test.skip(false, 'why'); /a/.test('a'); });
+  });`;
+  assert.equal(bugError([one], [spec]), null);
+  assert.equal(bugError([judged], ["test('shot', () => {})"]), null);
+});
+
+test('shouldRefuseABugWhenThereIsMoreThanOneCriterionOrTest', () => {
+  assert.match(bugError([one, judged], ["test('plays', f)"])!, /one criterion/);
+  assert.match(bugError([one], ["test('plays', f); test('other', f)"])!, /one test/);
+  assert.match(bugError([one], ["test('plays', f)", "test.only('other', f)"])!, /one test/);
+  assert.match(bugError([one], ["test('plays', f); test.skip('other', f)"])!, /one test/);
+  assert.match(bugError([one], ['// nothing'])!, /one test/);
+});
+
+test('shouldRefuseABugWhenTheTestTitleIsGenerated', () => {
+  assert.match(bugError([one], ['for (const t of ts) test(t, f)'])!, /written out/);
+  assert.match(bugError([one], ['for (const t of ts) test(`plays ${t}`, f)'])!, /written out/);
 });
