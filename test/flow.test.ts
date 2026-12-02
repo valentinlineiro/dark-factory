@@ -26,7 +26,9 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** What the definer proposes when asked to fix a test; killedFixing: the factory dies the first time. */
   fix?: 'good' | 'edits-done' | 'passes-today' | 'deletes'; killedFixing?: boolean;
   /** The locked tests do not load on today's code. */
-  lockedBroken?: boolean } = {}) {
+  lockedBroken?: boolean;
+  /** The size the definer answers, and the test file it writes. */
+  size?: string; spec?: string } = {}) {
   let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
@@ -86,8 +88,8 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         if (!existsSync(join(done, 'done.md'))) writeFileSync(join(done, 'done.md'), '1. works');
         writeFileSync(join(done, 'sketch.md'), 'sketch');
         writeFileSync(join(done, 'criteria.json'), '[{"id":1,"kind":"test","text":"works","testTitle":"works"}]');
-        writeFileSync(join(done, 'tests/a.spec.ts'), `test('${over.title ?? 'works'}', () => {})`);
-        stdout = '{"status":"defined"}';
+        writeFileSync(join(done, 'tests/a.spec.ts'), over.spec ?? `test('${over.title ?? 'works'}', () => {})`);
+        stdout = JSON.stringify({ status: 'defined', size: over.size ?? 'full' });
       } else if (req.name.endsWith('-judge') && req.workdir === '/view' && host(req, '/view').includes('suspect')) {
         stdout = over.suspect === 'garbled' ? 'no idea' : JSON.stringify({ tests: ['works', 'later'].map((title) =>
           ({ title, fault: over.suspect ?? 'build', why: 'SECRET-WHY' })) });
@@ -181,7 +183,7 @@ test('shouldAskForApprovalAgainWhenDoneWasEdited', async () => {
   await approve(s.deps, dir);
   assert.equal(loadState(dir).phase, 'awaiting-approval');
   assert.equal(existsSync(join(dir, 'frozen')), false);
-  assert.equal(readFileSync(join(dir, 'done/done.md'), 'utf8'), '1. works differently');
+  assert.equal(readFileSync(join(dir, 'done/done.md'), 'utf8'), 'Size: full\n\n1. works differently');
   await approve(s.deps, dir);
   assert.equal(loadState(dir).phase, 'building');
 });
@@ -635,4 +637,35 @@ test('shouldHoldTheRunWhileItIsBeingCreated', async () => {
   const dir = await create(s);
   assert.equal(held, process.pid);
   assert.equal(holder(dir), null);
+});
+
+const read = (dir: string, file: string) => readFileSync(join(dir, file), 'utf8');
+
+test('shouldShowTheSizeWhenABugIsDefined', async () => {
+  const dir = await create(setup({ size: 'bug' }));
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+  assert.ok(read(dir, 'done/done.md').startsWith('Size: small bug (one test)\n\n'));
+  assert.equal(read(dir, 'size'), 'bug');
+});
+
+test('shouldRejectTheDefinitionWhenABugHasTwoTests', async () => {
+  const dir = await create(setup({ size: 'bug', spec: "test('works', f); test('more', f)" }));
+  assert.equal(loadState(dir).phase, 'escalated');
+  assert.match(read(dir, 'escalation.md'), /exactly one test/);
+});
+
+test('shouldRejectTheDefinitionWhenTheSizeIsMissing', async () => {
+  const dir = await create(setup({ size: '' }));
+  assert.equal(loadState(dir).phase, 'escalated');
+  assert.match(read(dir, 'escalation.md'), /must say size/);
+});
+
+test('shouldKeepOneSizeLineWhenDoneIsRedefined', async () => {
+  const s = setup({ size: 'bug' });
+  const dir = await create(s);
+  appendFileSync(join(dir, 'done/done.md'), '\nand quickly');
+  await approve(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+  assert.equal(read(dir, 'done/done.md').match(/^Size:/gm)!.length, 1);
+  assert.match(read(dir, 'done/done.md'), /and quickly/);
 });

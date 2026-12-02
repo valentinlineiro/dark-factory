@@ -42,6 +42,10 @@ export async function suspect(deps: VerifyDeps, dir: string, state: RunState, ti
   return { verdicts: judged.ok ? judged.value : [], attempts: judged.attempts };
 }
 
+/** The text of each test file the definer wrote. Attack tests are added later and do not count. */
+export const testSources = (folder: string, files: string[]) =>
+  files.filter((f) => f.startsWith('tests/') && !f.startsWith('tests/attack-')).map((f) => readOutput(folder, f));
+
 /** The first test criterion whose title no file under tests/ quotes. */
 export function missingTitle(folder: string, files: string[], criteria: Criterion[]): string | null {
   const sources = files.filter((f) => f.startsWith('tests/')).map((f) => readOutput(folder, f)).join('\n');

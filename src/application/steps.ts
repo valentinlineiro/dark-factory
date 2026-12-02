@@ -6,12 +6,13 @@ import { bareClone, cloneAt, fetchBundle, head } from '../adapters/git.ts';
 import { hashTree, loadState, log, readOutput, runDir, saveState } from '../adapters/store.ts';
 import { takeLock } from '../adapters/lock.ts';
 import type { RunContainer } from '../adapters/docker.ts';
-import { InvalidOutput, parseBuilder, parseCriteria, parseDefiner } from '../domain/criteria.ts';
+import type { Size } from '../domain/criteria.ts';
+import { InvalidOutput, bugError, parseBuilder, parseCriteria, parseDefiner, parseSize } from '../domain/criteria.ts';
 import { charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 import { attack } from './attack.ts';
 import { rehearse } from './rehearse.ts';
-import { changesTests, isAttack, missingTitle, proposalError, repeated, suspect, testsDiff, weakened } from './suspect.ts';
+import { changesTests, isAttack, missingTitle, proposalError, repeated, suspect, testSources, testsDiff, weakened } from './suspect.ts';
 import { rollback, ship } from './ship.ts';
 import { appendRecord, type Line } from '../adapters/record.ts';
 import type { Remote } from '../adapters/github.ts';
@@ -113,13 +114,17 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
   ], (v) => {
     const answer = parseDefiner(v);
     if (answer.status === 'defined') {
+      const size = parseSize(v);
       try {
         const files = Object.keys(hashTree(out));
         for (const needed of ['done.md', 'sketch.md', 'criteria.json'])
           if (!files.includes(needed)) throw new InvalidOutput(`missing ${needed}`);
         const missing = missingTitle(out, files, criteria(dir, 'out/definer/done'));
         if (missing !== null) throw new InvalidOutput(`no test titled "${missing}" in tests/`);
+        const bug = size === 'bug' ? bugError(criteria(dir, 'out/definer/done'), testSources(out, files)) : null;
+        if (bug) throw new InvalidOutput(bug);
       } catch (e) { throw new InvalidOutput((e as Error).message); }
+      return { ...answer, size };
     }
     return answer;
   });
@@ -128,8 +133,16 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
     return apply(dir, after, { type: 'asked', role: 'definer', question: result.value.question });
   rmSync(join(dir, 'done'), { recursive: true, force: true });
   cpSync(out, join(dir, 'done'), { recursive: true });
+  recordSize(dir, result.value.size);
   writeFileSync(join(dir, 'done.sha'), sha(join(dir, 'done/done.md')));
   return rehearsed(deps, dir, after);
+}
+
+/** The user approves the size with everything else, so it goes where they read. */
+function recordSize(dir: string, size: Size): void {
+  const text = readOutput(join(dir, 'done'), 'done.md').replace(/^Size: .*\n\n?/gm, '');
+  writeFileSync(join(dir, 'done/done.md'), `Size: ${size === 'bug' ? 'small bug (one test)' : 'full'}\n\n${text}`);
+  writeFileSync(join(dir, 'size'), size);
 }
 
 async function rehearsed(deps: Deps, dir: string, state: RunState): Promise<RunState> {
