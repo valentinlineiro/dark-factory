@@ -669,3 +669,22 @@ test('shouldKeepOneSizeLineWhenDoneIsRedefined', async () => {
   assert.equal(read(dir, 'done/done.md').match(/^Size:/gm)!.length, 1);
   assert.match(read(dir, 'done/done.md'), /and quickly/);
 });
+
+test('shouldRefuseAFixWhenItGrowsABugPastOneTest', () => {
+  const grown = (size: boolean, spec: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'df-bug-'));
+    for (const [folder, body] of [['frozen', "test('works', f)"], ['fix', spec]]) {
+      mkdirSync(join(dir, folder!, 'tests'), { recursive: true });
+      writeFileSync(join(dir, folder!, 'criteria.json'), JSON.stringify([
+        { id: 1, kind: 'test', text: 'works', testTitle: 'works' },
+        { id: 2, kind: 'test', text: 'Attack test: later', testTitle: 'later' }]));
+      writeFileSync(join(dir, folder!, 'tests/a.spec.ts'), body!);
+      writeFileSync(join(dir, folder!, 'tests/attack-1-x.spec.ts'), "test('later', f)");
+    }
+    if (size) writeFileSync(join(dir, 'size'), 'bug');
+    return proposalError(dir, join(dir, 'fix'));
+  };
+  assert.match(grown(true, "test('works', f); test('more', f)")!, /exactly one test/);
+  assert.equal(grown(true, "test('works', g)"), null);
+  assert.equal(grown(false, "test('works', f); test('more', f)"), null);
+});

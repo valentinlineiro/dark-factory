@@ -32,6 +32,10 @@ that many, so tests that only fail on a smaller machine fail here first.
     src/cli.ts rollback <run>
     src/cli.ts record            # confidence against what happened
 
+The definer sizes each goal. A `bug` (broken behaviour, only to be fixed) gets one criterion and one
+test; anything else is `full`. The size is the first line of `done.md`. To overrule it, say so in
+that file before approving. Keep a bug's goal to the bug.
+
 `npm link` makes these available as `factory`. Everything about a run is in `runs/<id>/`.
 
 While it works, a run prints timed lines, also kept in `runs/<id>/progress.log` (`tail -f` it from
