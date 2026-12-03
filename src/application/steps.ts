@@ -228,6 +228,9 @@ async function build(deps: Deps, dir: string, state: RunState): Promise<RunState
   if (result.value.status === 'blocked')
     return apply(dir, after, { type: 'asked', role: 'builder', question: result.value.reason });
   const commit = await workspaceHead(deps, dir, state.id);
+  // No results for the last commit: "done" changed since it was checked, so check it against what stands now.
+  if (commit && commit === state.commit && state.results.length === 0)
+    return apply(dir, after, { type: 'built', commit, vendor: state.builderVendor! });
   if (!commit || commit === (state.commit ?? state.baseCommit))
     return apply(dir, after, { type: 'buildFailed', report: 'the builder made no new commit' });
   return apply(dir, after, { type: 'built', commit, vendor: result.vendor });

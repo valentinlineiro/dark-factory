@@ -253,3 +253,15 @@ test('shouldRefuseToSuspectATestWhileARedefinitionIsStuck', () => {
   const refused = step(suspected(), { type: 'fixRefused', reason: 'r' });
   assert.equal(step(refused, { type: 'suspect', fault: 'again' }).phase, 'fixing');
 });
+
+test('shouldKeepTheEarlierFailureWhenABuildIsEmpty', () => {
+  let s = verified(built(building()), 'fail');
+  const empty = { type: 'buildFailed', report: 'the builder made no new commit' } as const;
+  s = step(s, empty);
+  assert.equal(s.note, 'the report\n\nthe builder made no new commit');
+  assert.equal(s.results.length, 1);
+  s = step(s, empty);
+  assert.equal(s.escalation?.kind, 'builds');
+  assert.equal(s.escalation!.question.split('the builder made no new commit').length, 2);
+  assert.match(s.escalation!.question, /the report[\s\S]*criterion 1 fail/);
+});

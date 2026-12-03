@@ -206,9 +206,13 @@ export function step(state: RunState, event: Event): RunState {
         ...state, phase: 'verifying', builds: state.builds + 1,
         commit: event.commit, builderVendor: event.vendor, results: [], note: null, confidence: null,
       };
-    case 'buildFailed':
+    case 'buildFailed': {
       require('building');
-      return afterFailure({ ...state, builds: state.builds + 1, results: [] }, event.report);
+      // Nothing new was made: the last check's findings still stand, and the next builder needs them.
+      const report = state.note?.includes(event.report) ? state.note
+        : [state.note, event.report].filter(Boolean).join('\n\n');
+      return afterFailure({ ...state, builds: state.builds + 1 }, report);
+    }
     case 'verified':
       require('verifying');
       return judged(state, event.results, event.report);
