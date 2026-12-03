@@ -36,3 +36,7 @@ test('shouldOfferToResumeWhenARunStoppedMidStep', () => {
   for (const phase of ['defining', 'building', 'verifying', 'fixing', 'attacking', 'shipping'] as const)
     assert.equal(needOf(at(phase), [], false), 'resume', phase);
 });
+
+test('shouldWaitForNothingWhenStopped', () => {
+  assert.equal(needOf(at('stopped'), [], false), null);
+});

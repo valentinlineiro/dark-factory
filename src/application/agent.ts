@@ -15,6 +15,7 @@ export interface AgentDeps {
 export interface RoleRequest<T> {
   runId: string; role: Role; prompt: string; workdir: string; mounts: Mount[]; images: string[];
   timeoutMs: number; excludeVendor?: string; maxAttempts?: number; parse: (v: unknown) => T;
+  nextOnTimeout?: boolean; // a tool that timed out is not tried again
 }
 export type RoleResult<T> =
   | { ok: true; value: T; vendor: string; attempts: Attempt[] }
@@ -66,7 +67,7 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
       }
       deps.say?.(`${req.role} failed after ${minutes(result.ms)} min: ${attempt.error.split('\n')[0]}`);
       reason = `${tool} ${model}: ${attempt.error}`;
-      if (UNAVAILABLE.test(attempt.error)) break;
+      if (UNAVAILABLE.test(attempt.error) || (result.timedOut && req.nextOnTimeout)) break;
     }
   }
   return { ok: false, reason, attempts };

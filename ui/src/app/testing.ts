@@ -10,7 +10,7 @@ export const sheet = (over: Partial<Sheet> = {}): Sheet => ({
   ...row(), version: 'v1', phase: 'escalated', stopKind: 'protected', question: 'Ship this?', confidence: null,
   threshold: 80, commit: 'abc12345', pushed: null, branch: 'main', done: 'it works', sketch: 'a sketch',
   rehearsal: null, diff: null, criteria: [{ id: 1, kind: 'test', text: 'keys light', status: 'pass', evidence: 'passed' }],
-  attack: { notes: 'one attack failed', protected: ['src/app.ts'], confidence: null }, shots: [], output: null, failed: null,
+  attack: { notes: 'one attack failed', protected: ['src/app.ts'], confidence: null }, shots: [], output: null, failed: null, stoppable: false,
   ...over,
 });
 

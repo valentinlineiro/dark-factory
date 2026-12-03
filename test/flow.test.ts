@@ -5,12 +5,14 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { proposalError, repeated, testsDiff } from '../src/application/suspect.ts';
-import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, reporter, type Deps, type Settings } from '../src/application/steps.ts';
+import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, reporter, stopRun, type Deps, type Settings } from '../src/application/steps.ts';
 import { readRecord, summary } from '../src/adapters/record.ts';
 import type { Remote } from '../src/adapters/github.ts';
 import { holder } from '../src/adapters/lock.ts';
+import { roleContainers } from '../src/adapters/docker.ts';
+import { standIn } from './support/factory.ts';
 import { touches } from '../src/domain/touches.ts';
-import { hashTree, loadState } from '../src/adapters/store.ts';
+import { hashTree, loadState, saveState } from '../src/adapters/store.ts';
 import type { ContainerRequest } from '../src/adapters/docker.ts';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -31,7 +33,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** The size the definer answers, the test file it writes, and one it names like an attack test. */
   size?: string; spec?: string; plantsAttack?: boolean;
   /** The builder commits on its first this many runs only; noHead: its commit cannot be read. */
-  commits?: number; noHead?: boolean } = {}) {
+  commits?: number; noHead?: boolean; builderMinutes?: number } = {}) {
   let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
@@ -56,7 +58,8 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   const host = (req: ContainerRequest, path: string) => req.mounts.find((m) => m.path === path)!.host;
   const pick = (tool: 'claude' | 'opencode', vendor: string) => [{ tool, model: 'm', vendor }];
   const settings: Settings = {
-    limits: { builds: 3, agentRuns: over.agentRuns ?? 12, hours: over.hours ?? 4, stepMinutes: 1 },
+    limits: { builds: 3, agentRuns: over.agentRuns ?? 12, hours: over.hours ?? 4, stepMinutes: 1,
+      builderMinutes: over.builderMinutes },
     roles: { definer: pick('claude', 'anthropic'), builder: pick('claude', ships ? 'google' : 'anthropic'),
       judge: pick('opencode', 'openai'), attacker: pick('claude', 'anthropic') },
   };
@@ -823,4 +826,67 @@ test('shouldLogTheUsersRollbackWhenItFails', async () => {
   await rollbackRun(s.deps, dir);
   assert.equal(loadState(dir).phase, 'escalated');
   assert.equal(s.logged(dir).filter((e) => e.kind === 'rollback-asked').length, 1);
+});
+
+test('shouldGiveOnlyTheBuilderTheShorterLimitWhenOneIsSet', async () => {
+  const { s } = await builtThrough({ builderMinutes: 0.5 });
+  const limit = (role: string) => s.calls.find((c) => c.name.endsWith(`-${role}`))!.timeoutMs;
+  assert.deepEqual([limit('builder'), limit('definer')], [30_000, 60_000]);
+});
+
+test('shouldGiveTheBuilderTheStepLimitWhenItHasNone', async () => {
+  const { s } = await builtThrough({});
+  assert.equal(s.calls.find((c) => c.name.endsWith('-builder'))!.timeoutMs, 60_000);
+});
+
+test('shouldSayHowToSendDoneBackWhenAskingForApproval', async () => {
+  const s = setup();
+  const dir = await create(s);
+  assert.match(s.said.at(-1)!, new RegExp(`factory answer ${loadState(dir).id} "…"`));
+});
+
+const stoppable = (s: ReturnType<typeof setup>) => {
+  const removed: string[] = [];
+  s.deps.remove = (name) => { removed.push(name); };
+  return removed;
+};
+
+test('shouldMarkTheRunStoppedAndRemoveItsContainersWhenStopped', async () => {
+  const { s, dir } = await builtThrough({ broken: true });
+  const removed = stoppable(s);
+  assert.equal(existsSync(join(dir, 'escalation.md')), true);
+  await stopRun(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'stopped');
+  assert.deepEqual(removed, roleContainers(loadState(dir).id));
+  assert.equal(existsSync(join(dir, 'escalation.md')), false);
+});
+
+test('shouldEndNothingWhenAStopIsRefused', async () => {
+  const s = setup();
+  const dir = await create(s);
+  saveState(dir, { ...loadState(dir), phase: 'shipping' });
+  const removed = stoppable(s), f = await standIn(dir);
+  await assert.rejects(stopRun(s.deps, dir, f.cli), /factory ship/);
+  assert.deepEqual([f.alive(), removed], [true, []]);
+  f.child.kill('SIGKILL');
+});
+
+test('shouldEndARunThatHasNoStateYetWhenStopped', async () => {
+  const s = setup();
+  const dir = join(s.root, 'runs/new');
+  mkdirSync(dir, { recursive: true });
+  const f = await standIn(dir, { command: 'new' });
+  await stopRun(s.deps, dir, f.cli);
+  assert.equal(await f.ended, 'SIGTERM');
+  assert.equal(existsSync(join(dir, 'state.json')), false);
+});
+
+test('shouldSayTheRunWasStoppedWhenAskedToRunIt', async () => {
+  const s = setup();
+  const dir = await create(s);
+  await stopRun(s.deps, dir);
+  s.said.length = 0;
+  await drive(s.deps, dir);
+  assert.match(s.said.join('\n'), /was stopped/);
+  assert.doesNotMatch(s.said.join('\n'), /factory approve/);
 });

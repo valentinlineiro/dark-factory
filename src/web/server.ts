@@ -75,12 +75,14 @@ export function createServer(options: Options): http.Server {
     if (runs !== 'runs' || parts.length !== 3 || !Object.hasOwn(ACTIONS, action!)) return send(res, 404, 'not found');
     const given = await body(req);
     // No await from here to the start: two clicks cannot both pass.
-    if (starting.has(id!)) throw new Refused(409, 'an action on this run is already starting');
+    // A stop is the one action that does not wait for the run's running command.
+    const key = action === 'stop' ? `${id} stop` : id!;
+    if (starting.has(key) || starting.has(`${id} stop`)) throw new Refused(409, 'an action on this run is already starting');
     const argv = decide(options.root, id!, action!, given);
     if (argv) {
-      starting.add(id!);
-      try { options.start(id!, action!, argv, () => starting.delete(id!)); } catch {
-        starting.delete(id!); // nothing runs, so nothing will ever say it ended
+      starting.add(key);
+      try { options.start(id!, action!, argv, () => starting.delete(key)); } catch {
+        starting.delete(key); // nothing runs, so nothing will ever say it ended
         throw new Refused(500, 'the command could not be started');
       }
     }

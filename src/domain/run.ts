@@ -2,7 +2,7 @@
 
 export type Role = 'definer' | 'builder' | 'judge' | 'attacker';
 export type Phase = 'defining' | 'awaiting-approval' | 'building' | 'verifying' | 'preview' | 'escalated'
-  | 'fixing' | 'attacking' | 'shipping' | 'shipped' | 'reverted';
+  | 'fixing' | 'attacking' | 'shipping' | 'shipped' | 'reverted' | 'stopped';
 export type Status = 'pass' | 'fail' | 'unsure';
 
 export interface Limits { builds: number; agentRuns: number; hours: number }
@@ -30,6 +30,7 @@ export interface RunState {
 export type Event =
   | { type: 'defined' }
   | { type: 'approved' }
+  | { type: 'stop' }
   | { type: 'redefine'; note: string }
   | { type: 'asked'; role: Role; question: string }
   | { type: 'built'; commit: string; vendor: string }
@@ -171,6 +172,13 @@ export function step(state: RunState, event: Event): RunState {
     case 'approved':
       require('awaiting-approval');
       return { ...state, phase: 'building', note: null };
+    case 'stop':
+      // Halfway through a push nobody knows what the remote has: shipping is finished or rolled back, not dropped.
+      if (state.phase === 'shipping' || state.escalation?.stuck === 'ship' ||
+        (state.pushed && !['shipped', 'reverted'].includes(state.phase)))
+        throw new InvalidTransition('this run is shipping: use `factory ship` to finish it, or `factory rollback` after a push');
+      require('defining', 'awaiting-approval', 'building', 'verifying', 'fixing', 'attacking', 'escalated');
+      return { ...state, phase: 'stopped', escalation: null };
     case 'redefine':
       require('awaiting-approval', 'building', 'verifying', 'fixing', 'attacking', 'escalated');
       if (state.pushed) throw new InvalidTransition('this run has already pushed');

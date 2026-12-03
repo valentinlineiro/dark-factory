@@ -276,3 +276,19 @@ test('shouldRefuseTextThatCannotBeAnArgument', async () => {
   assert.equal((await s.act('answer', { text: 'a\u0000b' })).status, 400);
   assert.deepEqual(s.started, []);
 });
+
+test('shouldStopABusyRunWhileItsOwnCommandRuns', async () => {
+  const s = await acting(escalation('protected'));
+  const old = await s.version();
+  assert.equal((await s.act('ship')).status, 202);
+  takeLock(join(s.base, 'runs/r1'));
+  assert.equal((await s.post('stop', { version: old })).status, 202);
+  assert.deepEqual(s.started[1], ['r1', 'stop', ['stop', '--', 'r1']]);
+  assert.match((await s.post('stop', { version: old })).body.reason, /already/);
+});
+
+test('shouldRefuseToStopWhenTheRunCannotBeStopped', async () => {
+  const s = await acting({ ...escalation('ship'), pushed: 'dda6887' });
+  assert.equal((await s.act('stop')).status, 409);
+  assert.deepEqual(s.started, []);
+});

@@ -28,3 +28,7 @@ test('shouldCountARollbackOnceWhenTheUserAsksForIt', () => {
   assert.equal(touches([{ kind: 'rollback-asked' }, done], false).total, 1);
   assert.equal(touches([done], false).total, 1);
 });
+
+test('shouldCountAStopAsATouch', () => {
+  assert.deepEqual(touches([ev('approved'), ev('stop')], false), { total: 2, afterApproval: 1 });
+});

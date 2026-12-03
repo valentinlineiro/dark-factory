@@ -11,7 +11,8 @@ export const SHORT: Record<Need, string> = {
   'stopped-ship': 'shipping stopped', verdict: 'did it work?', resume: 'stopped midway',
 };
 
-export const heading = (s: Sheet) => s.need ? HEADINGS[s.need] : s.busy ? 'The factory is working on this' : 'Nothing to decide here';
+export const heading = (s: Sheet) => s.need ? HEADINGS[s.need] : s.busy ? 'The factory is working on this'
+  : s.phase === 'stopped' ? 'This run was stopped' : 'Nothing to decide here';
 
 const ids = (s: Sheet, wanted: (status: string | null) => boolean) =>
   s.criteria.filter((c) => wanted(c.status)).map((c) => c.id).join(', ');

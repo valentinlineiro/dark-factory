@@ -23,8 +23,20 @@ export function dockerArgs(req: ContainerRequest): string[] {
   ];
 }
 
+/** The names a run's containers go by, one per kind of step. */
+export const roleContainers = (id: string): string[] =>
+  ['definer', 'builder', 'judge', 'attacker', 'head', 'verify', 'app', 'e2e'].map((step) => `df-${id}-${step}`);
+
 export const removeContainer = (name: string) => {
   try { execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' }); } catch { /* none there */ }
+};
+
+/** Ends whatever containers still have this folder mounted. */
+export const removeContainersUsing = (folder: string) => {
+  try {
+    const ids = execFileSync('docker', ['ps', '-aq', '--filter', `volume=${folder}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    for (const id of ids.split('\n').filter(Boolean)) removeContainer(id);
+  } catch { /* no docker, so no container */ }
 };
 
 export const runContainer: RunContainer = (req) => {

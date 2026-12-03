@@ -1,6 +1,6 @@
 // How often a run needed its user, worked out from its log.
 
-const USER_EVENTS = new Set(['approved', 'answered', 'fixApproved', 'forceShip']);
+const USER_EVENTS = new Set(['approved', 'answered', 'fixApproved', 'forceShip', 'stop']);
 
 export function touches(entries: any[], handShipped: boolean): { total: number; afterApproval: number | null } {
   let total = 0, atApproval: number | null = null;

@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, existsSync, cpSync, mkdirSync, readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { holder, takeLock, RunBusy } from '../src/adapters/lock.ts';
+import { endHolder, holder, takeLock, RunBusy } from '../src/adapters/lock.ts';
+import { standIn } from './support/factory.ts';
 
 const run = () => mkdtempSync(join(tmpdir(), 'df-lock-'));
 const gone = () => spawnSync(process.execPath, ['-e', '']).pid!; // exited: nothing holds this pid now
@@ -57,4 +58,45 @@ test('shouldFreeTheRunWhenACommandEnds', () => {
   assert.equal(cli('verdict', 'r1', 'yes').status, 0);
   assert.equal(existsSync(join(dir, 'lock')), false);
   assert.match(readFileSync(join(dir, 'log.jsonl'), 'utf8'), /verdict/);
+});
+
+test('shouldEndTheHolderWhenItIsTheFactory', async () => {
+  const dir = run(), f = await standIn(dir);
+  await endHolder(dir, f.cli);
+  assert.deepEqual([await f.ended, existsSync(join(dir, 'lock'))], ['SIGTERM', false]);
+});
+
+test('shouldEndTheHolderWhenItIgnoresTheFirstSignal', async () => {
+  const dir = run(), f = await standIn(dir, { stubborn: true });
+  await endHolder(dir, f.cli, 200);
+  assert.equal(await f.ended, 'SIGKILL');
+});
+
+test('shouldLeaveAProcessAloneWhenItIsNotTheFactory', async () => {
+  for (const over of [{ other: true }, { command: 'ui' }]) {
+    const dir = run(), f = await standIn(dir, over);
+    await endHolder(dir, f.cli);
+    assert.deepEqual([f.alive(), existsSync(join(dir, 'lock'))], [true, false], JSON.stringify(over));
+    f.child.kill('SIGKILL');
+  }
+});
+
+test('shouldEndTheHolderWhenOptionsComeBeforeTheCommand', async () => {
+  const dir = run(), f = await standIn(dir, { flagsFirst: true });
+  await endHolder(dir, f.cli);
+  assert.equal(await f.ended, 'SIGTERM');
+});
+
+test('shouldLeaveAFactoryAloneWhenItWorksOnAnotherRun', async () => {
+  const dir = run(), f = await standIn(dir, { workingOn: 'some-other-run' });
+  await endHolder(dir, f.cli);
+  assert.deepEqual([f.alive(), existsSync(join(dir, 'lock'))], [true, false]);
+  f.child.kill('SIGKILL');
+});
+
+test('shouldFreeTheRunWhenTheNumberBelongsToAProcessItMayNotLookAt', async () => {
+  const dir = run();
+  writeFileSync(join(dir, 'lock'), '1'); // the system's first process: never the factory
+  await endHolder(dir, join(dir, 'cli.ts'));
+  assert.equal(existsSync(join(dir, 'lock')), false);
 });

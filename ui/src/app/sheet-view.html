@@ -138,6 +138,7 @@
           }
         }
       }
+      @if (s.stoppable) { <button type="button" class="quiet" [disabled]="off()" (click)="confirm('stop')">Stop</button> }
       @if (!s.busy) {
         <button type="button" class="quiet" [disabled]="off()" (click)="act('aside', { aside: !s.aside })">{{ s.aside ? 'Bring back' : 'Set aside' }}</button>
       }

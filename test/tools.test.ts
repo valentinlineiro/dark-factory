@@ -117,3 +117,47 @@ test('shouldPinTheContainerToThatManyProcessorsWhenTheyAreLimited', () => {
   assert.ok(dockerArgs({ ...base, cpus: 2 }).includes('--cpuset-cpus=0-1'));
   assert.ok(!dockerArgs(base).some((a) => a.startsWith('--cpu')));
 });
+
+test('shouldRemoveTheLoginCopyWhenTheFactoryIsTerminated', async () => {
+  const { spawn } = await import('node:child_process');
+  const { existsSync, mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const tools = new URL('../src/adapters/tools.ts', import.meta.url).href;
+  const root = mkdtempSync(join(tmpdir(), 'df-term-'));
+  const child = spawn(process.execPath, ['--input-type=module', '-e',
+    `const { prepareHome } = await import(${JSON.stringify(tools)});
+     console.log(prepareHome(${JSON.stringify(root)}, 'claude').path); setTimeout(() => {}, 60_000);`],
+    { stdio: ['ignore', 'pipe', 'inherit'] });
+  const path = await new Promise<string>((resolve) => child.stdout.once('data', (d) => resolve(String(d).trim())));
+  assert.equal(existsSync(path), true);
+  const ended = new Promise((resolve) => child.once('exit', (_, signal) => resolve(signal)));
+  child.kill('SIGTERM');
+  assert.deepEqual([await ended, existsSync(path)], ['SIGTERM', false]);
+});
+
+test('shouldEndTheContainerBeforeKeepingItsLoginWhenTheFactoryIsTerminated', async () => {
+  const { spawn } = await import('node:child_process');
+  const { chmodSync } = await import('node:fs');
+  const root = mkdtempSync(join(tmpdir(), 'df-term-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin); mkdirSync(join(root, 'logins/claude/.claude'), { recursive: true });
+  writeFileSync(join(root, 'logins/claude/.claude/.credentials.json'), 'old');
+  // A container still writing its login: the file is only whole once the container is gone.
+  writeFileSync(join(bin, 'docker'), `#!/usr/bin/env bash
+if [ "$1" = ps ]; then for a in "$@"; do case "$a" in volume=*) echo "\${a#volume=}" > "${root}/home";; esac; done
+  printf half > "$(cat "${root}/home")/.claude/.credentials.json"; echo c1
+elif [ "$1" = rm ]; then printf whole > "$(cat "${root}/home")/.claude/.credentials.json"; fi
+`);
+  chmodSync(join(bin, 'docker'), 0o755);
+  const tools = new URL('../src/adapters/tools.ts', import.meta.url).href;
+  const child = spawn(process.execPath, ['--input-type=module', '-e',
+    `const { prepareHome } = await import(${JSON.stringify(tools)});
+     prepareHome(${JSON.stringify(root)}, 'claude'); console.log('up'); setTimeout(() => {}, 60_000);`],
+    { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((resolve) => child.stdout.once('data', resolve));
+  const ended = new Promise((resolve) => child.once('exit', resolve));
+  child.kill('SIGTERM');
+  await ended;
+  assert.equal(readFileSync(join(root, 'logins/claude/.claude/.credentials.json'), 'utf8'), 'whole');
+});
