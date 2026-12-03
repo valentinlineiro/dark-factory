@@ -1,5 +1,5 @@
 // The run folder. Anything a container wrote is read through the safe readers.
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import type { RunState } from '../domain/run.ts';
@@ -23,6 +23,23 @@ export function loadState(dir: string): RunState {
 
 export function log(dir: string, entry: { kind: string; [k: string]: unknown }): void {
   appendFileSync(join(dir, 'log.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+}
+
+export interface RunFiles { state: RunState; entries: any[]; handShipped: boolean }
+
+const parsed = (text: string): any[] => { try { return [JSON.parse(text)]; } catch { return []; } };
+
+/** Every run with a readable state. A killed factory can leave half a run, or half a log line. */
+export function readRuns(root: string): RunFiles[] {
+  const runs = join(root, 'runs');
+  if (!existsSync(runs)) return [];
+  return readdirSync(runs).sort().flatMap((id) => {
+    const dir = join(runs, id);
+    try {
+      return [{ state: loadState(dir), entries: readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').flatMap(parsed),
+        handShipped: existsSync(join(dir, 'shipped-by-hand')) }];
+    } catch { return []; }
+  });
 }
 
 /** Reads base/relative, refusing symlinks anywhere below base and anything but a regular file. */

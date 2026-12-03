@@ -743,3 +743,13 @@ test('shouldFailTheBuildWhenTheWorkspaceCommitCannotBeRead', async () => {
   assert.equal(loadState(dir).phase, 'escalated');
   assert.equal(checks(s, dir).length, 1);
 });
+
+test('shouldLogTheUsersRollbackWhenItFails', async () => {
+  const s = setup({ confidence: 92 });
+  const dir = await run(s);
+  const remote = s.deps.remote;
+  s.deps.remote = (d, state) => ({ ...remote(d, state), head: () => 'moved' });
+  await rollbackRun(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'escalated');
+  assert.equal(s.logged(dir).filter((e) => e.kind === 'rollback-asked').length, 1);
+});

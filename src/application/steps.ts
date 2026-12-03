@@ -465,6 +465,7 @@ export async function rollbackRun(deps: Deps, dir: string): Promise<void> {
   const state = loadState(dir);
   if (!state.pushed || !(state.phase === 'shipped' || state.escalation?.kind === 'ship'))
     throw new Error(`there is nothing to roll back: the run is ${state.phase}`);
+  log(dir, { kind: 'rollback-asked' });
   const next = await watched(deps, dir, () =>
     rollback(deps.remote(dir, state), state, shipApply(deps, dir), SHIP_WAIT, 'you asked'));
   notifyStop(deps, next);
