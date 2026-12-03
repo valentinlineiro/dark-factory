@@ -16,6 +16,8 @@ Design: `docs/superpowers/specs/`. Tool facts and subscription terms: `docs/prob
 
 Which tool and model each role uses, and the limits: `settings/tools.json`. Only list a tool as judge
 once it passes every probe, including `login-private` and `judge-image`.
+A builder gets `builderMinutes` instead of `stepMinutes`; one that runs out is not retried, and the next
+builder tool goes on in the same workspace.
 Each target repository needs `projects/<folder name>.json` (see `projects/piano-coach.json`).
 Set `"cpus"` there to the processor count of the machine that gates your deploy: install and checks get
 that many, so tests that only fail on a smaller machine fail here first.

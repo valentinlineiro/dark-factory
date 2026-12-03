@@ -31,7 +31,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** The size the definer answers, the test file it writes, and one it names like an attack test. */
   size?: string; spec?: string; plantsAttack?: boolean;
   /** The builder commits on its first this many runs only; noHead: its commit cannot be read. */
-  commits?: number; noHead?: boolean } = {}) {
+  commits?: number; noHead?: boolean; builderMinutes?: number } = {}) {
   let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
@@ -56,7 +56,8 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   const host = (req: ContainerRequest, path: string) => req.mounts.find((m) => m.path === path)!.host;
   const pick = (tool: 'claude' | 'opencode', vendor: string) => [{ tool, model: 'm', vendor }];
   const settings: Settings = {
-    limits: { builds: 3, agentRuns: over.agentRuns ?? 12, hours: over.hours ?? 4, stepMinutes: 1 },
+    limits: { builds: 3, agentRuns: over.agentRuns ?? 12, hours: over.hours ?? 4, stepMinutes: 1,
+      builderMinutes: over.builderMinutes },
     roles: { definer: pick('claude', 'anthropic'), builder: pick('claude', ships ? 'google' : 'anthropic'),
       judge: pick('opencode', 'openai'), attacker: pick('claude', 'anthropic') },
   };
@@ -823,4 +824,21 @@ test('shouldLogTheUsersRollbackWhenItFails', async () => {
   await rollbackRun(s.deps, dir);
   assert.equal(loadState(dir).phase, 'escalated');
   assert.equal(s.logged(dir).filter((e) => e.kind === 'rollback-asked').length, 1);
+});
+
+test('shouldGiveOnlyTheBuilderTheShorterLimitWhenOneIsSet', async () => {
+  const { s } = await builtThrough({ builderMinutes: 0.5 });
+  const limit = (role: string) => s.calls.find((c) => c.name.endsWith(`-${role}`))!.timeoutMs;
+  assert.deepEqual([limit('builder'), limit('definer')], [30_000, 60_000]);
+});
+
+test('shouldGiveTheBuilderTheStepLimitWhenItHasNone', async () => {
+  const { s } = await builtThrough({});
+  assert.equal(s.calls.find((c) => c.name.endsWith('-builder'))!.timeoutMs, 60_000);
+});
+
+test('shouldSayHowToSendDoneBackWhenAskingForApproval', async () => {
+  const s = setup();
+  const dir = await create(s);
+  assert.match(s.said.at(-1)!, new RegExp(`factory answer ${loadState(dir).id} "…"`));
 });

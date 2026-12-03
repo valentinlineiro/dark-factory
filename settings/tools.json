@@ -1,5 +1,5 @@
 {
-  "limits": { "builds": 3, "agentRuns": 12, "hours": 4, "stepMinutes": 45, "shipAgentRuns": 20 },
+  "limits": { "builds": 3, "agentRuns": 12, "hours": 4, "stepMinutes": 45, "builderMinutes": 20, "shipAgentRuns": 20 },
   "roles": {
     "definer": [
       { "tool": "claude", "model": "claude-sonnet-5-5", "vendor": "anthropic" },

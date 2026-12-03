@@ -18,7 +18,7 @@ import { appendRecord, type Line } from '../adapters/record.ts';
 import type { Remote } from '../adapters/github.ts';
 import { measureBaseline, verify, type Project, type VerifyDeps } from './verify.ts';
 
-export interface Settings { limits: Limits & { stepMinutes: number; shipAgentRuns?: number }; roles: Record<Role, Pick[]> }
+export interface Settings { limits: Limits & { stepMinutes: number; builderMinutes?: number; shipAgentRuns?: number }; roles: Record<Role, Pick[]> }
 export interface Deps {
   root: string; settings: Settings; run: RunContainer; remove: (name: string) => void;
   home: AgentDeps['home']; say: (message: string) => void;
@@ -88,8 +88,12 @@ const gaveUp = (state: RunState, role: Role, reason: string): Event =>
 async function agent<T>(deps: Deps, dir: string, state: RunState, role: 'definer' | 'builder',
   prompt: string, mounts: { host: string; path: string; readOnly: boolean }[], parse: (v: unknown) => T) {
   const started = Date.now();
+  // A hung builder must not hold the run: its own shorter limit, then the next tool, in the same workspace.
+  const builder = role === 'builder';
+  const minutes = deps.settings.limits.builderMinutes;
   const result = await runRole({ run: deps.run, home: deps.home, say: reporter(deps, dir), picks: deps.settings.roles[role] }, {
-    runId: state.id, role, prompt, workdir: '/src', mounts, images: [], timeoutMs: stepMs(deps),
+    runId: state.id, role, prompt, workdir: '/src', mounts, images: [], nextOnTimeout: builder,
+    timeoutMs: builder && minutes !== undefined ? minutes * 60_000 : stepMs(deps),
     maxAttempts: state.maxAgentRuns - state.agentRuns, parse,
   });
   return { result, state: charged(dir, state, role, result.attempts, Date.now() - started) };
@@ -369,7 +373,8 @@ async function work(deps: Deps, dir: string): Promise<void> {
   else {
     const note = join(dir, 'rehearsal.md');
     deps.say(`${existsSync(note) ? `${readFileSync(note, 'utf8')}\n` : ''}` +
-      `Read ${join(dir, 'done')}/done.md and sketch.md, edit done.md if needed, then: factory approve ${state.id}`);
+      `Read ${join(dir, 'done')}/done.md and sketch.md, edit done.md if needed, then: factory approve ${state.id}\n` +
+      `Or send it back: factory answer ${state.id} "…"`);
   }
 }
 

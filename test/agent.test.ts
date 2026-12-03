@@ -26,6 +26,13 @@ test('shouldRetryOnceThenUseTheNextToolWhenAToolCrashes', async () => {
   assert.deepEqual(r.attempts.map((a) => a.tool), ['claude', 'claude', 'opencode']);
 });
 
+test('shouldGoToTheNextToolWhenATimedOutToolIsNotToBeRetried', async () => {
+  const f = fake({ timedOut: true });
+  const r = await runRole({ ...f, picks: [claude, opencode] }, { ...request, nextOnTimeout: true });
+  assert.ok(r.ok);
+  assert.deepEqual(r.attempts.map((a) => [a.tool, a.error]), [['claude', 'timed out'], ['opencode', undefined]]);
+});
+
 test('shouldSkipTheRetryWhenOutOfQuota', async () => {
   const f = fake({ code: 1, stdout: 'Not logged in · Please run /login' });
   const r = await runRole({ ...f, picks: [claude, opencode] }, request);
