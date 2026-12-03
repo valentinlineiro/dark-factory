@@ -1,6 +1,6 @@
 // One process changes a run at a time: the terminal and the page cannot both act on it.
 import { readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 export class RunBusy extends Error {}
 
@@ -37,15 +37,21 @@ const HOLDING = ['new', 'approve', 'run', 'answer', 'fix-test', 'ship', 'rollbac
 
 const real = (path: string) => { try { return realpathSync(path); } catch { return null; } };
 
-/** Whether this process is `cli` running one of those commands: a lock's number can have been reused. */
-function isFactory(pid: number, cli: string): boolean {
+/**
+ * Whether this process is `cli` working on this run: a lock's number can have been reused. `new` has no
+ * run id among its arguments, so it is taken for any run's. The factory runs as this user, so a process
+ * that may not be looked at is not the factory.
+ */
+function isFactoryOn(pid: number, cli: string, id: string): boolean {
   try {
     const args = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
     const cwd = readlinkSync(`/proc/${pid}/cwd`);
-    return args.some((arg, i) => HOLDING.includes(args[i + 1]!) && real(resolve(cwd, arg)) === real(cli));
+    const at = args.findIndex((arg) => real(resolve(cwd, arg)) === real(cli));
+    const given = args.slice(at + 1);
+    return at !== -1 && given.some((a) => HOLDING.includes(a)) && (given.includes(id) || given.includes('new'));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; // gone meanwhile
-    throw e; // not ours to look at: better to stop here than to guess
+    if (['ENOENT', 'EACCES', 'EPERM'].includes((e as NodeJS.ErrnoException).code!)) return false;
+    throw e;
   }
 }
 
@@ -70,7 +76,7 @@ async function goneWithin(pid: number, ms: number): Promise<boolean> {
 export async function endHolder(dir: string, cli: string, graceMs = 5000): Promise<void> {
   const pid = holder(dir);
   if (!pid) return;
-  if (isFactory(pid, cli)) {
+  if (isFactoryOn(pid, cli, basename(dir))) {
     process.kill(pid, 'SIGTERM');
     if (!await goneWithin(pid, graceMs)) {
       process.kill(pid, 'SIGKILL');

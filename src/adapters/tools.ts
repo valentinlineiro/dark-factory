@@ -3,6 +3,7 @@ import { cpSync, lstatSync, mkdtempSync, mkdirSync, rmSync, copyFileSync } from 
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
+import { removeContainersUsing } from './docker.ts';
 
 export type ToolName = 'claude' | 'agy' | 'opencode';
 
@@ -63,7 +64,7 @@ function safeFile(base: string, relative: string): boolean {
   } catch { return false; }
 }
 
-const live = new Set<() => void>(); // login copies not yet put away
+const live = new Map<string, () => void>(); // login copies not yet put away, by folder
 let guarded = false;
 
 /** `factory stop` ends a factory mid-step: its copies of a login must not stay behind. */
@@ -71,7 +72,10 @@ function putAwayWhenTerminated(): void {
   if (guarded) return;
   guarded = true;
   process.once('SIGTERM', () => {
-    for (const dispose of live) try { dispose(); } catch { /* the rest still go */ }
+    for (const [path, dispose] of live) try {
+      removeContainersUsing(path); // an agent still running could be halfway through writing its login
+      dispose();
+    } catch { /* the rest still go */ }
     process.kill(process.pid, 'SIGTERM'); // nothing listens now: die of it, as asked
   });
 }
@@ -86,7 +90,7 @@ export function prepareHome(root: string, tool: ToolName): { path: string; dispo
   const home = {
     path,
     dispose() {
-      live.delete(home.dispose);
+      live.delete(path);
       if (tool === 'opencode') refreshOpencode(path, login);
       for (const file of CREDENTIALS[tool]) {
         if (!safeFile(path, file)) continue;
@@ -96,6 +100,6 @@ export function prepareHome(root: string, tool: ToolName): { path: string; dispo
       rmSync(path, { recursive: true, force: true });
     },
   };
-  live.add(home.dispose);
+  live.set(path, home.dispose);
   return home;
 }

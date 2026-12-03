@@ -31,6 +31,14 @@ export const removeContainer = (name: string) => {
   try { execFileSync('docker', ['rm', '-f', name], { stdio: 'ignore' }); } catch { /* none there */ }
 };
 
+/** Ends whatever containers still have this folder mounted. */
+export const removeContainersUsing = (folder: string) => {
+  try {
+    const ids = execFileSync('docker', ['ps', '-aq', '--filter', `volume=${folder}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    for (const id of ids.split('\n').filter(Boolean)) removeContainer(id);
+  } catch { /* no docker, so no container */ }
+};
+
 export const runContainer: RunContainer = (req) => {
   removeContainer(req.name); // left over from a killed factory
   return new Promise((resolve, reject) => {

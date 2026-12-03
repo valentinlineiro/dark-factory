@@ -80,3 +80,23 @@ test('shouldLeaveAProcessAloneWhenItIsNotTheFactory', async () => {
     f.child.kill('SIGKILL');
   }
 });
+
+test('shouldEndTheHolderWhenOptionsComeBeforeTheCommand', async () => {
+  const dir = run(), f = await standIn(dir, { flagsFirst: true });
+  await endHolder(dir, f.cli);
+  assert.equal(await f.ended, 'SIGTERM');
+});
+
+test('shouldLeaveAFactoryAloneWhenItWorksOnAnotherRun', async () => {
+  const dir = run(), f = await standIn(dir, { workingOn: 'some-other-run' });
+  await endHolder(dir, f.cli);
+  assert.deepEqual([f.alive(), existsSync(join(dir, 'lock'))], [true, false]);
+  f.child.kill('SIGKILL');
+});
+
+test('shouldFreeTheRunWhenTheNumberBelongsToAProcessItMayNotLookAt', async () => {
+  const dir = run();
+  writeFileSync(join(dir, 'lock'), '1'); // the system's first process: never the factory
+  await endHolder(dir, join(dir, 'cli.ts'));
+  assert.equal(existsSync(join(dir, 'lock')), false);
+});
