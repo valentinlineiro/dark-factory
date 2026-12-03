@@ -29,13 +29,21 @@ export async function suspect(deps: VerifyDeps, dir: string, state: RunState, ti
   if (existsSync(shots)) cpSync(shots, join(view, 'shots'), { recursive: true, filter: noLinks });
   cpSync(join(dir, 'out/verify/output.txt'), join(view, 'output.txt'));
   writeFileSync(join(view, 'diff.patch'), diff(join(dir, 'host.git'), state.baseCommit, state.commit!));
-  const images = viewports.flatMap((v) => existsSync(join(view, 'shots', v))
-    ? readdirSync(join(view, 'shots', v)).map((name) => `/view/shots/${v}/${name}`) : []);
+  // The last rehearsal, so the judge does not blame a build for what today's code already did.
+  const rehearsed: [string, string][] = [['rehearsal.md', 'findings.md'],
+    ['out/rehearsal/view/output.txt', 'output.txt'], ['out/rehearsal/view/shots', 'shots']];
+  for (const [from, to] of rehearsed)
+    if (existsSync(join(dir, from))) cpSync(join(dir, from), join(view, 'today', to), { recursive: true, filter: noLinks });
+  const listed = (folder: string) => viewports.flatMap((v) => existsSync(join(view, folder, v))
+    ? readdirSync(join(view, folder, v)).map((name) => `/view/${folder}/${v}/${name}`) : []);
+  const images = listed('shots'), today = listed('today/shots');
   const judged = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: deps.judgePicks }, {
-    runId: state.id, role: 'judge', workdir: '/view', mounts: [{ host: view, path: '/view', readOnly: true }], images,
+    runId: state.id, role: 'judge', workdir: '/view', mounts: [{ host: view, path: '/view', readOnly: true }],
+    images: [...images, ...today],
     prompt: [readFileSync(join(factory, 'prompts/suspect.md'), 'utf8'), `Goal: ${state.goal}`,
       `Tests that failed two builds in a row:\n${JSON.stringify(titles, null, 2)}`,
-      `Screenshots:\n${images.join('\n') || 'none'}`].join('\n\n'),
+      `Screenshots:\n${images.join('\n') || 'none'}`,
+      ...(today.length ? [`Screenshots of today's code, before any build:\n${today.join('\n')}`] : [])].join('\n\n'),
     timeoutMs: deps.stepTimeoutMs ?? 1_800_000, excludeVendor: state.builderVendor ?? undefined,
     maxAttempts: state.maxAgentRuns - state.agentRuns, parse: (v) => parseSuspects(v, titles),
   });

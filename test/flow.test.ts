@@ -363,6 +363,32 @@ const builtThrough = async (over: Parameters<typeof setup>[0]) => {
   return { s, dir };
 };
 
+const suspectView = (s: ReturnType<typeof setup>) => suspectCalls(s)[0].mounts.find((m) => m.path === '/view')!.host;
+
+test('shouldShowTheJudgeTheRehearsalWhenATestFailsTwice', async () => {
+  const { s } = await builtThrough({ broken: true, linkedShot: true, reviews: [['waits for a removed element']] });
+  const today = join(suspectView(s), 'today');
+  assert.match(readFileSync(join(today, 'findings.md'), 'utf8'), /waits for a removed element/);
+  assert.equal(existsSync(join(today, 'output.txt')), true);
+  assert.deepEqual(readdirSync(join(today, 'shots/ipad')), ['real.png']);
+  const asked = suspectCalls(s)[0].argv.join(' ');
+  assert.match(asked, /today's code[\s\S]*\/view\/today\/shots\/ipad\/real\.png/);
+  assert.doesNotMatch(asked, /login\.png/);
+  assert.ok(prompts(s, 'builder').every((p) => !p.includes('waits for a removed element')));
+});
+
+test('shouldStillAskTheJudgeWhenTheRunHasNoRehearsal', async () => {
+  const s = setup({ broken: true });
+  const dir = await create(s);
+  rmSync(join(dir, 'rehearsal.md'));
+  rmSync(join(dir, 'out/rehearsal'), { recursive: true });
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  assert.equal(suspectCalls(s).length, 1);
+  assert.equal(existsSync(join(suspectView(s), 'today')), false);
+  assert.doesNotMatch(suspectCalls(s)[0].argv.join(' '), /\/view\/today\/shots\//);
+});
+
 test('shouldStopBuildingWhenTheJudgeBlamesARepeatedlyFailingTest', async () => {
   const { s, dir } = await builtThrough({ broken: true, suspect: 'test' });
   assert.equal(loadState(dir).builds, 2);
