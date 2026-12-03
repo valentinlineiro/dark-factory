@@ -9,6 +9,7 @@ import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackR
 import { readRecord, summary } from '../src/adapters/record.ts';
 import type { Remote } from '../src/adapters/github.ts';
 import { holder } from '../src/adapters/lock.ts';
+import { touches } from '../src/domain/touches.ts';
 import { hashTree, loadState } from '../src/adapters/store.ts';
 import type { ContainerRequest } from '../src/adapters/docker.ts';
 
@@ -306,6 +307,50 @@ test('shouldNotStartAReviewerOfTheTestsWhenTheTimeLimitIsSpent', async () => {
   await create(s);
   assert.equal(prompts(s, 'judge').length, 0);
   assert.match(s.said.at(-1)!, /not checked: the time limit/);
+});
+
+test('shouldRedefineWithTheUsersWordsWhenSentBackBeforeApproval', async () => {
+  const s = setup();
+  const dir = await create(s);
+  const done = readFileSync(join(dir, 'done/done.md'), 'utf8');
+  await answer(s.deps, dir, 'also on phone', {});
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+  assert.equal(prompts(s, 'definer').length, 2);
+  assert.match(prompts(s, 'definer')[1], /The user says: also on phone/);
+  assert.doesNotMatch(prompts(s, 'definer')[1], /edited \/done\/done\.md/);
+  assert.equal(readFileSync(join(dir, 'done/done.md'), 'utf8'), done);
+  assert.equal(touches(s.logged(dir), false).total, 1);
+});
+
+test('shouldKeepTheUsersEditWhenTheyAlsoSendBack', async () => {
+  const s = setup();
+  const dir = await create(s);
+  writeFileSync(join(dir, 'done/done.md'), '1. works differently');
+  await answer(s.deps, dir, 'also on phone', {});
+  assert.match(prompts(s, 'definer')[1], /The user says: also on phone[\s\S]*edited \/done\/done\.md/);
+  assert.match(readFileSync(join(dir, 'done/done.md'), 'utf8'), /works differently/);
+});
+
+test('shouldRefuseLimitsRulingsAndBlankTextWhenSentBackBeforeApproval', async () => {
+  const s = setup();
+  const dir = await create(s);
+  for (const options of [{ addRuns: 1 }, { addHours: 1 }, { rulings: { 1: 'pass' as const } }])
+    await assert.rejects(answer(s.deps, dir, 'x', options), /before approval/);
+  await assert.rejects(answer(s.deps, dir, '  ', {}), /write something/);
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+  assert.equal(prompts(s, 'definer').length, 1);
+  await answer(s.deps, dir, 'x', { redefine: true });
+  assert.equal(prompts(s, 'definer').length, 2);
+});
+
+test('shouldAskForMoreRunsWhenSentBackWithNoneLeft', async () => {
+  const s = setup({ agentRuns: 2 });
+  const dir = await create(s);
+  await answer(s.deps, dir, 'also on phone', {});
+  assert.equal(loadState(dir).escalation?.kind, 'limit');
+  await answer(s.deps, dir, 'go on', { addRuns: 4 });
+  assert.equal(loadState(dir).phase, 'awaiting-approval');
+  assert.match(prompts(s, 'definer')[1], /also on phone/);
 });
 
 const suspectCalls = (s: ReturnType<typeof setup>) =>

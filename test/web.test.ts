@@ -228,11 +228,11 @@ test('shouldNeedTheTokenToAct', async () => {
   assert.deepEqual(s.started, []);
 });
 
-test('shouldRewriteDoneWhenAnApprovalIsSentBack', async () => {
+test('shouldAnswerWithoutTouchingDoneWhenAnApprovalIsSentBack', async () => {
   const s = await acting();
-  assert.equal((await s.act('answer', { text: 'also on phone' })).status, 202);
-  assert.equal(readFileSync(join(s.base, 'runs/r1/done/done.md'), 'utf8'), 'it works\n\n## Send back\n\nalso on phone\n');
-  assert.deepEqual(s.started, [['r1', 'answer', ['approve', '--run', '--', 'r1']]]);
+  assert.equal((await s.act('answer', { text: '--also on phone', redefine: true, addRuns: 3 })).status, 202);
+  assert.equal(readFileSync(join(s.base, 'runs/r1/done/done.md'), 'utf8'), 'it works');
+  assert.deepEqual(s.started, [['r1', 'answer', ['answer', '--', 'r1', '--also on phone']]]);
 });
 
 test('shouldSetARunAsideWithoutStartingAnything', async () => {

@@ -36,6 +36,9 @@ The definer sizes each goal. A `bug` (broken behaviour, only to be fixed) gets o
 test; anything else is `full`. The size is the first line of `done.md`. To overrule it, say so in
 that file before approving. Keep a bug's goal to the bug.
 
+Before approval, `answer` sends "done" and its tests back to the definer with your words, as the page's
+"Send back" does.
+
 `npm link` makes these available as `factory`. Everything about a run is in `runs/<id>/`.
 
 While it works, a run prints timed lines, also kept in `runs/<id>/progress.log` (`tail -f` it from

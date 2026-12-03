@@ -1,9 +1,6 @@
 // Turns a click into one command line, or refuses it. The command itself does the work and checks again.
-import { appendFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Need } from '../application/inbox.ts';
 import { setAside, sheet } from '../application/sheet.ts';
-import { runDir } from '../adapters/store.ts';
 
 export class Refused extends Error {
   status: number;
@@ -30,8 +27,7 @@ export function argvFor(action: string, id: string, body: Body, need: Need | nul
     case 'approve': return ['approve', '--run', '--', id];
     case 'answer': {
       const said = text(body);
-      // Before approval nothing is stopped: `done.md` carries the words, and its change redefines.
-      if (need === 'approval') return ['approve', '--run', '--', id];
+      if (need === 'approval') return ['answer', '--', id, said]; // nothing is stopped, so no limits or rulings
       return ['answer', ...(body.redefine === true ? ['--redefine'] : []), ...positive('add-runs', body.addRuns),
         ...positive('add-hours', body.addHours), ...rules(body.rulings), '--', id, said];
     }
@@ -56,11 +52,5 @@ export function decide(root: string, id: string, action: string, body: Body): st
   if (allowed !== 'any' && !(now.need && allowed.includes(now.need)))
     throw new Refused(409, `the run is not waiting for that`);
   if (action === 'rollback' && !now.pushed) throw new Refused(409, 'nothing was pushed, so nothing can be rolled back');
-  const argv = argvFor(action, id, body, now.need);
-  if (action === 'answer' && now.need === 'approval') {
-    const done = join(runDir(root, id), 'done/done.md');
-    if (!existsSync(done)) throw new Refused(409, 'done.md is missing');
-    appendFileSync(done, `\n\n## Send back\n\n${body.text}\n`);
-  }
-  return argv;
+  return argvFor(action, id, body, now.need);
 }
