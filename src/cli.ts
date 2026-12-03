@@ -7,7 +7,8 @@ import { prepareHome } from './adapters/tools.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
 import { popup, printable } from './adapters/notify.ts';
-import { loadState, runDir } from './adapters/store.ts';
+import { loadState, readRuns, runDir } from './adapters/store.ts';
+import { touches } from './domain/touches.ts';
 import { takeLock } from './adapters/lock.ts';
 import { OPTIONS } from './cli-options.ts';
 import { randomBytes } from 'node:crypto';
@@ -90,7 +91,14 @@ async function main(): Promise<void> {
       console.log(`The factory's page: http://127.0.0.1:${port}/#k=${token}\nThe link is the key: do not share it. Ctrl-C stops the page, not the runs.`);
       break;
     }
-    case 'record': console.table(summary(readRecord(root))); break;
+    case 'record':
+      console.table(summary(readRecord(root)));
+      console.table(readRuns(root).map(({ state, entries, handShipped }) => {
+        const { total, afterApproval } = touches(entries, handShipped);
+        return { run: state.id, phase: state.phase, touches: total, 'after approval': afterApproval ?? '-',
+          'active min': Math.round(state.activeMs / 60_000) };
+      }));
+      break;
     case 'verdict':
       if (second !== 'yes' && second !== 'no') throw new Usage(USAGE);
       verdict(deps, runDir(root, need(first)), second);

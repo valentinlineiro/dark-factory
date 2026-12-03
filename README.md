@@ -30,7 +30,7 @@ that many, so tests that only fail on a smaller machine fail here first.
 
     src/cli.ts ship <run>        # ship what the factory would not, or resume a ship that stopped
     src/cli.ts rollback <run>
-    src/cli.ts record            # confidence against what happened
+    src/cli.ts record            # confidence against what happened; touches and time per run
 
 The definer sizes each goal. A `bug` (broken behaviour, only to be fixed) gets one criterion and one
 test; anything else is `full`. The size is the first line of `done.md`. To overrule it, say so in

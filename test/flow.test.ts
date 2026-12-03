@@ -28,12 +28,15 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** The locked tests do not load on today's code. */
   lockedBroken?: boolean;
   /** The size the definer answers, the test file it writes, and one it names like an attack test. */
-  size?: string; spec?: string; plantsAttack?: boolean } = {}) {
+  size?: string; spec?: string; plantsAttack?: boolean;
+  /** The builder commits on its first this many runs only; noHead: its commit cannot be read. */
+  commits?: number; noHead?: boolean } = {}) {
   let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
   const sent: string[] = [];
   let attackerRuns = 0;
+  let builderRuns = 0;
   const root = mkdtempSync(join(tmpdir(), 'df-root-'));
   const real = new URL('..', import.meta.url).pathname;
   cpSync(join(real, 'prompts'), join(root, 'prompts'), { recursive: true });
@@ -103,11 +106,13 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
           : JSON.stringify({ confidence: over.confidence, unchecked: [], concerns: ['page two untried'] });
       } else if (req.name.endsWith('-builder')) {
         const work = host(req, '/src');
-        appendFileSync(join(work, 'a.txt'), `build ${calls.length}\n`);
-        git(work, 'commit', '-qam', 'build');
+        if (builderRuns++ < (over.commits ?? Infinity)) {
+          appendFileSync(join(work, 'a.txt'), `build ${calls.length}\n`);
+          git(work, 'commit', '-qam', 'build');
+        }
         stdout = '{"status":"built"}';
       } else if (req.name.endsWith('-head')) {
-        stdout = git(host(req, '/src'), 'rev-parse', 'HEAD');
+        stdout = over.noHead ? '' : git(host(req, '/src'), 'rev-parse', 'HEAD');
       } else if (req.argv.includes('bundle')) {
         if (crashes-- > 0) throw new Error('factory killed');
         git(host(req, '/work'), 'bundle', 'create', join(host(req, '/out'), 'commit.bundle'), 'HEAD');
@@ -695,4 +700,56 @@ test('shouldRejectTheDefinitionWhenItNamesATestLikeAnAttackTest', async () => {
   const dir = await create(setup({ plantsAttack: true }));
   assert.equal(loadState(dir).phase, 'escalated');
   assert.match(read(dir, 'escalation.md'), /attack-\* are the factory/);
+});
+
+const stuckAfterOneCommit = async () => {
+  const over = { broken: true, commits: 1, noHead: false };
+  const s = setup(over);
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  return { over, s, dir };
+};
+const checks = (s: ReturnType<typeof setup>, dir: string) => s.logged(dir).filter((e) => e.kind === 'checks');
+
+test('shouldNotRecheckAFailedCommitWhenTheBuilderAddsNothing', async () => {
+  const { s, dir } = await stuckAfterOneCommit();
+  assert.deepEqual([loadState(dir).phase, loadState(dir).builds], ['escalated', 3]);
+  assert.equal(checks(s, dir).length, 1);
+  const report = readFileSync(join(dir, 'report.txt'), 'utf8');
+  assert.ok(loadState(dir).note!.startsWith(report));
+  assert.match(loadState(dir).note!, /the builder made no new commit$/);
+});
+
+test('shouldCheckTheOldCommitWhenDoneWasRewrittenAndTheBuilderAddsNothing', async () => {
+  const { over, s, dir } = await stuckAfterOneCommit();
+  const { commit, builderVendor } = loadState(dir);
+  over.broken = false;
+  await answer(s.deps, dir, 'the test was wrong', { redefine: true });
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  const state = loadState(dir);
+  assert.deepEqual([state.phase, state.commit, state.builderVendor, state.builds], ['preview', commit, builderVendor, 4]);
+  assert.equal(checks(s, dir).length, 2);
+});
+
+test('shouldFailTheBuildWhenTheWorkspaceCommitCannotBeRead', async () => {
+  const { over, s, dir } = await stuckAfterOneCommit();
+  over.broken = false;
+  over.noHead = true;
+  await answer(s.deps, dir, 'the test was wrong', { redefine: true });
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'escalated');
+  assert.equal(checks(s, dir).length, 1);
+});
+
+test('shouldLogTheUsersRollbackWhenItFails', async () => {
+  const s = setup({ confidence: 92 });
+  const dir = await run(s);
+  const remote = s.deps.remote;
+  s.deps.remote = (d, state) => ({ ...remote(d, state), head: () => 'moved' });
+  await rollbackRun(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'escalated');
+  assert.equal(s.logged(dir).filter((e) => e.kind === 'rollback-asked').length, 1);
 });

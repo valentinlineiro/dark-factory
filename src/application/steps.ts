@@ -228,6 +228,9 @@ async function build(deps: Deps, dir: string, state: RunState): Promise<RunState
   if (result.value.status === 'blocked')
     return apply(dir, after, { type: 'asked', role: 'builder', question: result.value.reason });
   const commit = await workspaceHead(deps, dir, state.id);
+  // No results for the last commit: "done" changed since it was checked, so check it against what stands now.
+  if (commit && commit === state.commit && state.results.length === 0)
+    return apply(dir, after, { type: 'built', commit, vendor: state.builderVendor! });
   if (!commit || commit === (state.commit ?? state.baseCommit))
     return apply(dir, after, { type: 'buildFailed', report: 'the builder made no new commit' });
   return apply(dir, after, { type: 'built', commit, vendor: result.vendor });
@@ -462,6 +465,7 @@ export async function rollbackRun(deps: Deps, dir: string): Promise<void> {
   const state = loadState(dir);
   if (!state.pushed || !(state.phase === 'shipped' || state.escalation?.kind === 'ship'))
     throw new Error(`there is nothing to roll back: the run is ${state.phase}`);
+  log(dir, { kind: 'rollback-asked' });
   const next = await watched(deps, dir, () =>
     rollback(deps.remote(dir, state), state, shipApply(deps, dir), SHIP_WAIT, 'you asked'));
   notifyStop(deps, next);

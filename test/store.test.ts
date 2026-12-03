@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { saveState, loadState, log, readOutput, hashTree, runDir, UnsafePath } from '../src/adapters/store.ts';
+import { saveState, loadState, log, readOutput, hashTree, runDir, readRuns, UnsafePath } from '../src/adapters/store.ts';
 import { newRun } from '../src/domain/run.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'df-'));
@@ -52,4 +52,16 @@ test('shouldHashEveryFileByItsRelativePath', () => {
   const h = hashTree(dir);
   assert.deepEqual(Object.keys(h).sort(), ['done.md', 'tests/x.ts']);
   assert.equal(h['done.md'], h['tests/x.ts']);
+});
+
+test('shouldListOnlyReadableRunsWhenFoldersAreIncomplete', () => {
+  const root = mkdtempSync(join(tmpdir(), 'df-runs-'));
+  assert.deepEqual(readRuns(root), []);
+  mkdirSync(join(root, 'runs/half'), { recursive: true });
+  saveState(join(root, 'runs/whole'), newRun('whole', 'g', '/r', 'abc', { builds: 3, agentRuns: 12, hours: 4 }));
+  writeFileSync(join(root, 'runs/whole/log.jsonl'), '{"kind":"manual"}\n{"kind":"ev');
+  writeFileSync(join(root, 'runs/whole/shipped-by-hand'), 'abc');
+  const [only, ...rest] = readRuns(root);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([only!.state.id, only!.entries, only!.handShipped], ['whole', [{ kind: 'manual' }], true]);
 });
