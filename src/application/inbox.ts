@@ -10,6 +10,7 @@ export function needOf(state: RunState, entries: { kind: string }[], busy: boole
   if (busy) return null;
   switch (state.phase) {
     case 'awaiting-approval': return 'approval';
+    case 'stopped': return null;
     case 'escalated': {
       const kind = state.escalation!.kind;
       if (kind === 'faulty-test') return 'test-fix';

@@ -5,12 +5,14 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { proposalError, repeated, testsDiff } from '../src/application/suspect.ts';
-import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, reporter, type Deps, type Settings } from '../src/application/steps.ts';
+import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, reporter, stopRun, type Deps, type Settings } from '../src/application/steps.ts';
 import { readRecord, summary } from '../src/adapters/record.ts';
 import type { Remote } from '../src/adapters/github.ts';
 import { holder } from '../src/adapters/lock.ts';
+import { roleContainers } from '../src/adapters/docker.ts';
+import { standIn } from './support/factory.ts';
 import { touches } from '../src/domain/touches.ts';
-import { hashTree, loadState } from '../src/adapters/store.ts';
+import { hashTree, loadState, saveState } from '../src/adapters/store.ts';
 import type { ContainerRequest } from '../src/adapters/docker.ts';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -841,4 +843,50 @@ test('shouldSayHowToSendDoneBackWhenAskingForApproval', async () => {
   const s = setup();
   const dir = await create(s);
   assert.match(s.said.at(-1)!, new RegExp(`factory answer ${loadState(dir).id} "…"`));
+});
+
+const stoppable = (s: ReturnType<typeof setup>) => {
+  const removed: string[] = [];
+  s.deps.remove = (name) => { removed.push(name); };
+  return removed;
+};
+
+test('shouldMarkTheRunStoppedAndRemoveItsContainersWhenStopped', async () => {
+  const { s, dir } = await builtThrough({ broken: true });
+  const removed = stoppable(s);
+  assert.equal(existsSync(join(dir, 'escalation.md')), true);
+  await stopRun(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'stopped');
+  assert.deepEqual(removed, roleContainers(loadState(dir).id));
+  assert.equal(existsSync(join(dir, 'escalation.md')), false);
+});
+
+test('shouldEndNothingWhenAStopIsRefused', async () => {
+  const s = setup();
+  const dir = await create(s);
+  saveState(dir, { ...loadState(dir), phase: 'shipping' });
+  const removed = stoppable(s), f = await standIn(dir);
+  await assert.rejects(stopRun(s.deps, dir, f.cli), /factory ship/);
+  assert.deepEqual([f.alive(), removed], [true, []]);
+  f.child.kill('SIGKILL');
+});
+
+test('shouldEndARunThatHasNoStateYetWhenStopped', async () => {
+  const s = setup();
+  const dir = join(s.root, 'runs/new');
+  mkdirSync(dir, { recursive: true });
+  const f = await standIn(dir, { command: 'new' });
+  await stopRun(s.deps, dir, f.cli);
+  assert.equal(await f.ended, 'SIGTERM');
+  assert.equal(existsSync(join(dir, 'state.json')), false);
+});
+
+test('shouldSayTheRunWasStoppedWhenAskedToRunIt', async () => {
+  const s = setup();
+  const dir = await create(s);
+  await stopRun(s.deps, dir);
+  s.said.length = 0;
+  await drive(s.deps, dir);
+  assert.match(s.said.join('\n'), /was stopped/);
+  assert.doesNotMatch(s.said.join('\n'), /factory approve/);
 });

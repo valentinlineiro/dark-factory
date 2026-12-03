@@ -1,11 +1,12 @@
 // The factory's commands. Each step saves state, so a killed factory resumes where it was.
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { basename, join, resolve } from 'node:path';
 import { bareClone, cloneAt, fetchBundle, head } from '../adapters/git.ts';
 import { hashTree, loadState, log, readOutput, runDir, saveState } from '../adapters/store.ts';
-import { takeLock } from '../adapters/lock.ts';
-import type { RunContainer } from '../adapters/docker.ts';
+import { takeLock, endHolder } from '../adapters/lock.ts';
+import { roleContainers, type RunContainer } from '../adapters/docker.ts';
 import type { Size } from '../domain/criteria.ts';
 import { InvalidOutput, bugError, parseBuilder, parseCriteria, parseDefiner, parseSize } from '../domain/criteria.ts';
 import { charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
@@ -340,6 +341,7 @@ export const drive = (deps: Deps, dir: string): Promise<void> => watched(deps, d
 
 async function work(deps: Deps, dir: string): Promise<void> {
   let state = loadState(dir);
+  if (state.phase === 'stopped') return deps.say(`Run ${state.id} was stopped; nothing can change it.`);
   const steps = { defining: define, building: build, verifying: check, fixing, attacking, shipping } as const;
   let worked = false;
   while (state.phase in steps) {
@@ -449,6 +451,22 @@ function approveFix(deps: Deps, dir: string, state: RunState): void {
 export async function fixTest(deps: Deps, dir: string, text: string): Promise<void> {
   apply(dir, loadState(dir), { type: 'suspect', fault: text });
   await drive(deps, dir);
+}
+
+const CLI = fileURLToPath(new URL('../cli.ts', import.meta.url));
+
+/** Ends the run for good: whoever is working on it, its containers, and then the run itself. */
+export async function stopRun(deps: Deps, dir: string, cli = CLI): Promise<void> {
+  if (!existsSync(dir)) throw new Error(`there is no such run: ${basename(dir)}`);
+  const started = () => existsSync(join(dir, 'state.json')); // not while today's tests are still measured
+  if (started()) step(loadState(dir), { type: 'stop' }); // refused before anything is ended
+  await endHolder(dir, cli);
+  for (const name of roleContainers(basename(dir))) deps.remove(name);
+  if (started()) {
+    const release = takeLock(dir);
+    try { apply(dir, loadState(dir), { type: 'stop' }); } finally { release(); }
+  }
+  deps.say('Stopped. The folder stays; this run cannot be resumed.');
 }
 
 export interface AnswerOptions { addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'>; redefine?: boolean }

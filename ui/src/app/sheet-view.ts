@@ -6,7 +6,7 @@ import { Confirm } from './confirm';
 import { Shots } from './shots';
 import { STATUS, STOPS, attackSummary, heading, tally } from './words';
 
-type Asking = { action: 'ship' | 'rollback' | 'resume'; yes: string; what: string; version: string };
+type Asking = { action: 'ship' | 'rollback' | 'resume' | 'stop'; yes: string; what: string; version: string };
 
 @Component({
   selector: 'app-sheet',
@@ -51,10 +51,11 @@ export class SheetView {
   });
 
   constructor() {
-    // A confirmation describes one version of the run: if the run moves on, it is withdrawn.
+    // A confirmation describes one version of the run: if the run moves on, it is withdrawn. A stop is
+    // about the run, not a version of it, and a working run moves on all the time.
     effect(() => {
-      const version = this.sheet().version, asking = untracked(this.asking);
-      if (!asking || asking.version === version) return;
+      const { version, stoppable } = this.sheet(), asking = untracked(this.asking);
+      if (!asking || (asking.action === 'stop' ? stoppable : asking.version === version)) return;
       this.asking.set(null);
       this.refused.set('The run changed while you were deciding: look again.');
     });
@@ -75,6 +76,7 @@ export class SheetView {
       ship: ['Yes, ship', `Ship ${s.project}: push commit ${commit} to ${branch}, which deploys it.`],
       rollback: ['Yes, roll back', `Roll back ${s.project}: undo commit ${s.pushed?.slice(0, 12)} on ${branch}, which deploys the old code.`],
       resume: ['Yes, resume shipping', `Resume shipping ${s.project}: this goes on pushing commit ${commit} to ${branch}, which deploys it.`],
+      stop: ['Yes, stop', `Stop this run of ${s.project} for good: it cannot be resumed.`],
     }[action];
     this.refused.set('');
     this.asking.set({ action, yes: said[0]!, what: said[1]!, version: s.version });

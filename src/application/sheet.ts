@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { holder } from '../adapters/lock.ts';
 import { loadState, readOutput, runDir, UnsafePath } from '../adapters/store.ts';
 import { parseCriteria } from '../domain/criteria.ts';
-import type { RunState } from '../domain/run.ts';
+import { step, type RunState } from '../domain/run.ts';
 import { needOf } from './inbox.ts';
 import type { Row, Sheet } from './sheet-types.ts';
 
@@ -63,6 +63,10 @@ function row(dir: string): Row {
   }
 }
 
+const stoppable = (state: RunState): boolean => {
+  try { step(state, { type: 'stop' }); return true; } catch { return false; }
+};
+
 /** Every run, longest waiting first. */
 export function rows(root: string): Row[] {
   let names: string[] = [];
@@ -99,7 +103,9 @@ export function sheet(root: string, id: string): Sheet {
     diff: state.escalation?.kind === 'faulty-test' ? text(dir, 'test-fix.diff') : null,
     criteria, attack: attacked ? { notes: attacked.notes, protected: attacked.protected, confidence: attacked.confidence } : null,
     shots: shots(dir), output: text(dir, 'console.log')?.slice(-4000) ?? null,
-    failed: action && action.code !== 0 ? action.action : null,
+    // A stop ends whatever command was working: that one did not fail.
+    failed: action && action.code !== 0 && (state.phase !== 'stopped' || action.action === 'stop') ? action.action : null,
+    stoppable: stoppable(state),
   };
 }
 

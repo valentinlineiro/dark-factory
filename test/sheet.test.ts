@@ -115,3 +115,17 @@ test('shouldStillListEveryRunWhenALogLineIsNotAnEntry', () => {
   assert.equal(rows(base).find((r) => r.id === 'odd')!.since, '');
   assert.equal(sheet(base, 'odd').attack, null);
 });
+
+test('shouldSayWhetherARunCanBeStopped', () => {
+  const base = root();
+  const can = (id: string, over: Parameters<typeof fakeRun>[2]) => { fakeRun(base, id, over); return sheet(base, id).stoppable; };
+  assert.deepEqual([can('a', { phase: 'building' }), can('b', { phase: 'building', pushed: 'abc' }),
+    can('c', { phase: 'preview' }), can('d', { phase: 'stopped' })], [true, false, false, false]);
+});
+
+test('shouldNotShowAKilledCommandAsAFailureWhenStopped', () => {
+  const base = root();
+  const dir = fakeRun(base, 'r1', { phase: 'stopped' });
+  const failed = (action: string) => { write(dir, 'action.json', JSON.stringify({ action, code: 1 })); return sheet(base, 'r1').failed; };
+  assert.deepEqual([failed('answer'), failed('stop')], [null, 'stop']);
+});

@@ -265,3 +265,33 @@ test('shouldKeepTheEarlierFailureWhenABuildIsEmpty', () => {
   assert.equal(s.escalation!.question.split('the builder made no new commit').length, 2);
   assert.match(s.escalation!.question, /the report[\s\S]*criterion 1 fail/);
 });
+
+const unfinished = (): RunState[] => {
+  const base = newRun('r1', 'goal', '/repo', 'abc', limits);
+  return (['defining', 'awaiting-approval', 'building', 'verifying', 'fixing', 'attacking'] as const)
+    .map((phase) => ({ ...base, phase }) as RunState).concat(failThreeTimes());
+};
+
+test('shouldStopWhenTheRunIsUnfinished', () => {
+  for (const state of unfinished()) {
+    const s = step(state, { type: 'stop' });
+    assert.deepEqual([s.phase, s.escalation], ['stopped', null], state.phase);
+  }
+});
+
+test('shouldRefuseToStopWhenShippingPushedOrFinished', () => {
+  const base = newRun('r1', 'goal', '/repo', 'abc', limits);
+  const shipStuck: RunState = { ...base, phase: 'escalated', escalation: { stuck: 'ship', kind: 'ship', question: 'q', progress: 'p' } };
+  for (const state of [{ ...base, phase: 'shipping' as const }, shipStuck, { ...base, phase: 'building' as const, pushed: 'c1' }])
+    assert.throws(() => step(state, { type: 'stop' }), (e) => e instanceof InvalidTransition && /factory ship[\s\S]*factory rollback/.test(e.message));
+  for (const phase of ['preview', 'shipped', 'reverted', 'stopped'] as const)
+    assert.throws(() => step({ ...base, phase }, { type: 'stop' }), InvalidTransition, phase);
+});
+
+test('shouldRefuseEveryOtherEventWhenStopped', () => {
+  const stopped = step(building(), { type: 'stop' });
+  for (const event of [{ type: 'approved' }, { type: 'redefine', note: 'x' }, { type: 'answered', text: 'x' },
+    { type: 'built', commit: 'c1', vendor: 'v' }, { type: 'forceShip' }, { type: 'suspect', fault: 'x' },
+    { type: 'shipFailed', reason: 'x' }, { type: 'rolledBack', reason: 'x' }] as const)
+    assert.throws(() => step(stopped, event), InvalidTransition, event.type);
+});

@@ -34,6 +34,7 @@ where tests depend on timing until a trial shows they hold up.
 
     src/cli.ts ship <run>        # ship what the factory would not, or resume a ship that stopped
     src/cli.ts rollback <run>
+    src/cli.ts stop <run>        # end the work and the run for good; not while it is shipping
     src/cli.ts record            # confidence against what happened; touches and time per run
 
 The definer sizes each goal. A `bug` (broken behaviour, only to be fixed) gets one criterion and one
@@ -57,8 +58,8 @@ to you with the number of tests that already pass.
     npm --prefix ui ci && npm --prefix ui run build     # once, and after the page changes
     factory ui                                          # prints a link that carries the key
 
-It shows what the factory is waiting for and lets you approve, answer, ship, roll back and give a
-verdict. It listens on this machine only, needs the key in the link, and runs the same commands as
+It shows what the factory is waiting for and lets you approve, answer, ship, roll back, stop a run and
+give a verdict. It listens on this machine only, needs the key in the link, and runs the same commands as
 the terminal, one at a time per run. Stopping it does not stop a run.
 
 ## Faulty tests

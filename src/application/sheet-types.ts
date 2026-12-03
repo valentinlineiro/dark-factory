@@ -13,4 +13,5 @@ export interface Sheet extends Row {
   criteria: { id: number; kind: string; text: string; status: CriterionStatus | null; evidence: string | null }[];
   attack: { notes: string; protected: string[]; confidence: number | null } | null;
   shots: { viewport: string; name: string }[]; output: string | null; failed: string | null;
+  stoppable: boolean;
 }

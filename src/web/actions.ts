@@ -18,7 +18,7 @@ const rules = (rulings: unknown) => Object.entries((rulings ?? {}) as Body).map(
 
 export const ACTIONS: Record<string, Need[] | 'any'> = {
   approve: ['approval', 'test-fix'], answer: ['answer', 'ship', 'test-fix', 'approval'], ship: ['ship', 'stopped-ship'],
-  rollback: ['stopped-ship', 'verdict'], verdict: ['verdict'], resume: ['resume'], aside: 'any',
+  rollback: ['stopped-ship', 'verdict'], verdict: ['verdict'], resume: ['resume'], aside: 'any', stop: 'any',
 };
 
 /** The command for an action. Everything after `--` is a plain argument, whatever it starts with. */
@@ -31,7 +31,7 @@ export function argvFor(action: string, id: string, body: Body, need: Need | nul
       return ['answer', ...(body.redefine === true ? ['--redefine'] : []), ...positive('add-runs', body.addRuns),
         ...positive('add-hours', body.addHours), ...rules(body.rulings), '--', id, said];
     }
-    case 'ship': case 'rollback': return [action, '--', id];
+    case 'ship': case 'rollback': case 'stop': return [action, '--', id];
     case 'verdict':
       return body.verdict === 'yes' || body.verdict === 'no' ? ['verdict', '--', id, body.verdict] : bad('yes or no');
     case 'resume': return ['run', '--', id];
@@ -43,6 +43,11 @@ export function argvFor(action: string, id: string, body: Body, need: Need | nul
 export function decide(root: string, id: string, action: string, body: Body): string[] | null {
   const allowed = Object.hasOwn(ACTIONS, action) ? ACTIONS[action]! : bad('not found');
   const now = sheet(root, id);
+  // A stop is about the run, whatever it is doing: a working one changes under the user at every step.
+  if (action === 'stop') {
+    if (!now.stoppable) throw new Refused(409, 'this run cannot be stopped: it is shipping or finished');
+    return argvFor(action, id, body, now.need);
+  }
   if (now.busy) throw new Refused(409, 'the factory is working on this run');
   if (action === 'aside') {
     setAside(root, id, body.aside === true);

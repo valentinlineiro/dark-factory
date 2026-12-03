@@ -81,6 +81,20 @@ describe('the list', () => {
 });
 
 describe('the sheets', () => {
+  it('shouldStopOnlyAfterConfirmingWhenTheRunCanBeStopped', async () => {
+    const server = serve([sheet({ need: null, busy: true, phase: 'building', stoppable: true })]);
+    await open();
+    await fixture.componentInstance.open('r1'); // a working run is picked from the list
+    await settle();
+    await press('Stop');
+    expect(server.posted).toEqual([]);
+    server.sheets['r1'] = sheet({ need: null, busy: true, phase: 'verifying', stoppable: true, version: 'v2' });
+    await fixture.componentInstance.refresh();
+    await settle();
+    await press('Yes, stop');
+    expect(server.posted.map((p) => p.url)).toEqual(['/api/runs/r1/stop']);
+  });
+
   const cases = [
     ['approval', { need: 'approval', stopKind: null }, ['Approve and build', 'Send back', 'Set aside']],
     ['answer', { need: 'answer', stopKind: 'question' }, ['Answer', 'Set aside']],

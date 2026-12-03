@@ -14,7 +14,7 @@ import { OPTIONS } from './cli-options.ts';
 import { randomBytes } from 'node:crypto';
 import { createServer } from './web/server.ts';
 import { starter } from './web/start.ts';
-import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, verdict, type Deps } from './application/steps.ts';
+import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
 factory approve <run> [--run]
@@ -24,6 +24,7 @@ factory fix-test <run> "<what is wrong>"
 factory verdict <run> yes|no
 factory ship <run>
 factory rollback <run>
+factory stop <run>
 factory record
 factory ui [--port 4300]`;
 
@@ -79,6 +80,7 @@ async function main(): Promise<void> {
     }
     case 'fix-test': await fixTest(deps, runDir(root, need(first)), need(second)); break;
     case 'ship': await shipNow(deps, runDir(root, need(first))); break;
+    case 'stop': await stopRun(deps, runDir(root, need(first))); break; // takes the run itself, after ending whoever has it
     case 'rollback': await rollbackRun(deps, runDir(root, need(first))); break;
     case 'ui': {
       const port = number(values.port) ?? 4300;
