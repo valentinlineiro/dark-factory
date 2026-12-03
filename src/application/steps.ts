@@ -28,6 +28,7 @@ export interface Deps {
 }
 
 const SHIP_WAIT = { pollMs: 20_000, timeoutMs: 30 * 60_000 };
+const KEEP_EDIT = 'The user edited /done/done.md. Keep their text and make criteria and tests match it.';
 const SEND_BACKS = 2; // faulty tests go back to the definer this often, then to the user
 
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
@@ -416,7 +417,7 @@ export async function approve(deps: Deps, dir: string): Promise<void> {
   if (state.escalation?.kind === 'faulty-test') return approveFix(deps, dir, state);
   if (state.phase !== 'awaiting-approval') throw new Error(`nothing to approve: the run is ${state.phase}`);
   if (sha(join(dir, 'done/done.md')) !== readFileSync(join(dir, 'done.sha'), 'utf8')) {
-    apply(dir, state, { type: 'redefine', note: 'The user edited /done/done.md. Keep their text and make criteria and tests match it.' });
+    apply(dir, state, { type: 'redefine', note: KEEP_EDIT });
     return drive(deps, dir);
   }
   criteria(dir, 'done');
@@ -447,8 +448,19 @@ export async function fixTest(deps: Deps, dir: string, text: string): Promise<vo
 
 export interface AnswerOptions { addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'>; redefine?: boolean }
 
+/** Before approval nothing is stopped: the user's words go to the definer, not into `done.md`. */
+async function sendBack(deps: Deps, dir: string, state: RunState, text: string, options: AnswerOptions): Promise<void> {
+  if (!text.trim()) throw new Error('write something first');
+  if (options.addRuns !== undefined || options.addHours !== undefined || options.rulings)
+    throw new Error('--add-runs, --add-hours and --rule have nothing to act on before approval');
+  const edited = sha(join(dir, 'done/done.md')) !== readFileSync(join(dir, 'done.sha'), 'utf8');
+  apply(dir, state, { type: 'redefine', note: [`The user says: ${text}`, ...(edited ? [KEEP_EDIT] : [])].join('\n\n') });
+  await drive(deps, dir);
+}
+
 export async function answer(deps: Deps, dir: string, text: string, options: AnswerOptions): Promise<void> {
   const state = loadState(dir);
+  if (state.phase === 'awaiting-approval') return sendBack(deps, dir, state, text, options);
   if (state.phase !== 'escalated') throw new Error(`there is no question to answer: the run is ${state.phase}`);
   const { redefine, ...rest } = options;
   apply(dir, state, redefine ? { type: 'redefine', note: `The user says: ${text}` } : { type: 'answered', text, ...rest });
