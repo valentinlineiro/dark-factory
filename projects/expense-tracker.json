@@ -1,0 +1,12 @@
+{
+  "install": "npm ci --no-audit --no-fund",
+  "cpus": 4,
+  "checks": [
+    { "cmd": "npm test", "countPattern": "\\bTests\\s+(\\d+) passed" },
+    { "cmd": "npm run build" }
+  ],
+  "serve": "npm start -- --host 0.0.0.0 --port 4200",
+  "url": "http://localhost:4200",
+  "testFiles": [".spec.ts", ".test.ts"],
+  "configFiles": ["package.json", "package-lock.json", "angular.json", "ngsw-config.json", "tsconfig*.json", "vitest.config.*"]
+}
