@@ -1,6 +1,7 @@
 {
   "install": "npm ci --no-audit --no-fund",
   "cpus": 4,
+  "sideBySide": true,
   "checks": [
     { "cmd": "npm test", "countPattern": "\\bTests\\s+(\\d+) passed" },
     { "cmd": "npm run build" }

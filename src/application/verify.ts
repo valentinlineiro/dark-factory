@@ -14,6 +14,8 @@ export interface Project {
   serve: string; url: string; testFiles: string[]; configFiles: string[];
   /** Processors for install and checks: as many as the machine that gates the deploy. */
   cpus?: number;
+  /** The iPad and phone tests run at once. */
+  sideBySide?: boolean;
   /** Present: the factory may merge and deploy. url is filled in when a run starts. */
   ship?: { branch: string; workflow: string; threshold?: number; protected?: string[]; url?: string };
 }
@@ -136,7 +138,8 @@ export async function withApp<T>(deps: VerifyDeps, id: string, src: string, proj
       { host: join(factory, 'image'), path: '/factory', readOnly: true },
       { host: tests, path: '/checks', readOnly: true },
       { host: results, path: '/results', readOnly: false },
-    ], { network: `container:${app}`, workdir: '/tmp', env: { BASE_URL: project.url } })) };
+    ], { network: `container:${app}`, workdir: '/tmp',
+      env: { BASE_URL: project.url, ...(project.sideBySide ? { SIDE_BY_SIDE: '1' } : {}) } })) };
   } finally {
     deps.remove(app);
   }
