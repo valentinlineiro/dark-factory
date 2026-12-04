@@ -9,7 +9,7 @@ import { takeLock, endHolder } from '../adapters/lock.ts';
 import { roleContainers, type RunContainer } from '../adapters/docker.ts';
 import type { Size } from '../domain/criteria.ts';
 import { InvalidOutput, bugError, parseBuilder, parseCriteria, parseDefiner, parseSize } from '../domain/criteria.ts';
-import { charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
+import { awaitsShipDecision, charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 import { attack } from './attack.ts';
 import { rehearse } from './rehearse.ts';
@@ -355,7 +355,7 @@ async function work(deps: Deps, dir: string): Promise<void> {
   }
   if (worked) notifyStop(deps, state);
   const kind = state.escalation?.kind;
-  const shipDecision = kind === 'protected' || kind === 'confidence';
+  const shipDecision = awaitsShipDecision(state);
   const unconfirmed = kind === 'ship' && state.pushed !== null;
   if (worked && (state.phase === 'shipped' || state.phase === 'reverted' || shipDecision || unconfirmed)) record(deps, dir, state, 'decision');
   if (worked && state.phase === 'reverted') record(deps, dir, state, 'rollback');
@@ -365,7 +365,8 @@ async function work(deps: Deps, dir: string): Promise<void> {
       `Then: factory verdict ${state.id} yes|no\nUndo: factory rollback ${state.id}`);
   else if (state.phase === 'reverted') deps.say(state.note!);
   else if (state.phase === 'escalated') {
-    const hint = shipDecision || kind === 'ship' || kind === 'faulty-test' || kind === 'fix-refused' ? '' : `\nAnswer with: factory answer ${state.id} "…"`;
+    const hint = kind === 'builds' && shipDecision ? `\nAnswer with: factory answer ${state.id} "…"\nOr ship it as it is: factory ship ${state.id}`
+      : shipDecision || kind === 'ship' || kind === 'faulty-test' || kind === 'fix-refused' ? '' : `\nAnswer with: factory answer ${state.id} "…"`;
     deps.say(`${readFileSync(join(dir, 'escalation.md'), 'utf8')}${hint}`);
     // Something to try before deciding. The question above matters more than a branch name clash.
     if (shipDecision) try { preview(deps, dir, state); } catch (error) {

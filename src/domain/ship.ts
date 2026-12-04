@@ -2,7 +2,7 @@
 import { InvalidOutput } from './criteria.ts';
 
 export interface AttackTest { file: string; title: string; code: string }
-export type Ruling = 'real' | 'wrong' | 'unsure';
+export type Ruling = 'real' | 'wrong' | 'old' | 'unsure';
 export interface Change { path: string; added: boolean; binary: boolean; special: boolean } // special: link or submodule
 
 const need = (ok: boolean, message: string) => { if (!ok) throw new InvalidOutput(message); };
@@ -27,13 +27,15 @@ export function parseAttack(v: unknown): { tests: AttackTest[] } {
   return { tests };
 }
 
-export function parseRulings(v: unknown, files: string[]): Record<string, Ruling> {
+/** failToday: the files that also fail on the untouched commit, the only ones that can be `old`. */
+export function parseRulings(v: unknown, files: string[], failToday: string[] = []): Record<string, Ruling> {
   const raw = object(v).rulings;
   need(Array.isArray(raw), 'the judge must answer with a rulings list');
   const by = new Map((raw as unknown[]).map((r) => [object(r).file, object(r).ruling]));
   return Object.fromEntries(files.map((file) => {
     const ruling = by.get(file);
-    return [file, ruling === 'real' || ruling === 'wrong' ? ruling : 'unsure'];
+    const known = ruling === 'real' || ruling === 'wrong' || (ruling === 'old' && failToday.includes(file));
+    return [file, known ? ruling as Ruling : 'unsure'];
   }));
 }
 

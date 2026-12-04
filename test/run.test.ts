@@ -174,6 +174,14 @@ test('shouldLetTheUserShipAnywayOnlyFromAShipDecision', () => {
   assert.throws(() => step(failThreeTimes(), { type: 'forceShip' }), InvalidTransition);
 });
 
+test('shouldLetTheUserShipABuildThatOnlyAnAttackStopped', () => {
+  let s = shipping();
+  for (const c of ['c1', 'c2']) s = verified(built(s, c), 'fail');
+  const stuck = attacked(verified(built(s, 'c3'), 'pass'), { proven: 'the attack found a defect' });
+  assert.equal(stuck.escalation!.kind, 'builds');
+  assert.equal(step(stuck, { type: 'forceShip' }).phase, 'shipping');
+});
+
 test('shouldRebuildWhenTheUserAnswersAShipDecision', () => {
   let s = shipping();
   for (const c of ['c1', 'c2']) s = verified(built(s, c), 'fail');

@@ -121,7 +121,10 @@ function decide(state: RunState, event: Event & { type: 'attacked' }): RunState 
   return escalate(next, 'attacker', event.protected.length ? 'protected' : 'confidence', question);
 }
 
-const SHIP_DECISIONS: Escalation['kind'][] = ['protected', 'confidence', 'ship'];
+/** A stop where only the user's yes is missing: a build out of attempts counts when every check passed. */
+export const awaitsShipDecision = ({ escalation, results }: RunState): boolean =>
+  escalation?.kind === 'protected' || escalation?.kind === 'confidence' ||
+  (escalation?.kind === 'builds' && results.length > 0 && results.every((r) => r.status === 'pass'));
 
 function answered(state: RunState, event: Event & { type: 'answered' }): RunState {
   const { stuck, kind } = state.escalation!;
@@ -238,7 +241,7 @@ export function step(state: RunState, event: Event): RunState {
       return decide(state, event);
     case 'forceShip':
       require('escalated');
-      if (!SHIP_DECISIONS.includes(state.escalation!.kind)) throw new InvalidTransition('nothing here is waiting to ship');
+      if (!awaitsShipDecision(state) && state.escalation!.kind !== 'ship') throw new InvalidTransition('nothing here is waiting to ship');
       return { ...state, phase: 'shipping', decidedBy: 'user', escalation: null };
     case 'pushing':
       require('shipping');

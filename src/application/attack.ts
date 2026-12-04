@@ -21,8 +21,8 @@ const isTest = (path: string) => /\.(spec|test)\.[cm]?[jt]sx?$/.test(path);
 interface Result extends AttackTest { outcome: 'passed' | 'failed' | 'could not run'; output: string }
 
 /** Each test on its own, so one that does not even load cannot take the others with it. */
-async function execute(deps: AttackDeps, dir: string, id: string, project: Project, out: string, tests: AttackTest[]): Promise<Result[]> {
-  const ran = await withApp(deps, id, join(dir, 'out/verify/src'), project, async (run) => {
+async function execute(deps: AttackDeps, dir: string, id: string, project: Project, src: string, out: string, tests: AttackTest[]): Promise<Result[]> {
+  const ran = await withApp(deps, id, src, project, async (run) => {
     const results: Result[] = [];
     for (const test of tests) {
       const own = fresh(join(out, 'tests', test.file));
@@ -95,7 +95,7 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
   const proposed = await ask('attacker', 'Round 1: write the attack tests.', parseAttack);
   if (!proposed.ok) return { noTool: proposed.reason, attempts };
 
-  const results = await execute(deps, dir, state.id, project, out, proposed.value.tests);
+  const results = await execute(deps, dir, state.id, project, join(dir, 'out/verify/src'), out, proposed.value.tests);
   const failed = results.filter((r) => r.outcome === 'failed');
 
   let rulings: Record<string, Ruling> = {};
@@ -105,14 +105,22 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
       writeFileSync(join(folder, test.file), test.code);
       writeFileSync(join(folder, `${test.file}.output.txt`), test.output);
     }
-    const ruled = await ask('judge', `Rule on these failing tests, in /view/failures: ${failed.map((t) => t.file).join(', ')}`,
-      (v) => parseRulings(v, failed.map((t) => t.file)));
+    // The untouched commit, as measureBaseline left it: built and installed.
+    const today = (await execute(deps, dir, state.id, project, join(dir, 'out/baseline/src'), join(out, 'today'), failed))
+      .filter((t) => t.outcome === 'failed');
+    for (const test of today) writeFileSync(join(folder, `${test.file}.today.txt`), test.output);
+    const old = today.map((t) => t.file);
+    const ruled = await ask('judge', [`Rule on these failing tests, in /view/failures: ${failed.map((t) => t.file).join(', ')}`,
+      `Also failing on the code before this change: ${old.join(', ') || 'none'}`].join('\n'),
+    (v) => parseRulings(v, failed.map((t) => t.file), old));
     if (!ruled.ok) return { noTool: ruled.reason, attempts };
     rulings = ruled.value;
   }
   const table = results.map((r) =>
     `${r.file} "${r.title}": ${r.outcome}${rulings[r.file] ? `, judged ${rulings[r.file]}` : ''}`).join('\n');
   const tests = `Attack tests:\n${table}`;
+  const before = failed.filter((t) => rulings[t.file] === 'old').map((t) => t.file);
+  if (before.length) deps.say?.(`wrong before this change too and not asked for, so not sent back: ${before.join(', ')}`);
 
   const real = failed.filter((t) => rulings[t.file] === 'real');
   if (real.length) {

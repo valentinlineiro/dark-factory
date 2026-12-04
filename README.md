@@ -33,6 +33,7 @@ where tests depend on timing until a trial shows they hold up.
     src/cli.ts verdict <run> yes|no
 
     src/cli.ts ship <run>        # ship what the factory would not, or resume a ship that stopped
+                                 # (a run out of builds too, if only an attack stopped it)
     src/cli.ts rollback <run>
     src/cli.ts stop <run>        # end the work and the run for good; not while it is shipping
     src/cli.ts record            # confidence against what happened; touches and time per run
@@ -78,7 +79,8 @@ Add to `projects/<name>.json`:
     "ship": { "branch": "main", "workflow": "deploy.yml", "threshold": 80, "protected": ["worker/**"] }
 
 (`threshold` and `protected` are optional.) After the checks pass, an attacker writes tests to break
-the change. A failure the judge calls real goes back to the builder. Otherwise the attacker gives a
+the change. A failure the judge calls real goes back to the builder. Failed attacks also run on today's
+code; one that fails there too, for behaviour nobody asked for, is ruled old and not sent back. Otherwise the attacker gives a
 confidence, and at the threshold or above the factory pushes one commit to the branch, waits for the
 deploy workflow (its job named `deploy` must succeed, so auto-deploy has to be on), and reverts if it fails. Workflows, dependencies, Cloudflare settings, migrations,
 score files, new binaries, links, `.env*`, `.dev.vars*`, `.wrangler/` and the project's `configFiles`

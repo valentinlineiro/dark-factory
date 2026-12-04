@@ -19,7 +19,7 @@ const code = (title: string) => `test('${title}', async () => {})`;
 
 interface Over {
   link?: boolean; file?: string; guard?: boolean;
-  outcome?: 'expected' | 'unexpected' | 'none'; ruling?: 'real' | 'wrong' | 'unsure'; confidence?: number;
+  outcome?: 'expected' | 'unexpected' | 'none'; ruling?: 'real' | 'wrong' | 'unsure' | 'old'; today?: 'expected' | 'unexpected'; confidence?: number;
   oneSize?: boolean; second?: boolean;
 }
 
@@ -47,15 +47,19 @@ function setup(over: Over = {}) {
   const calls: ContainerRequest[] = [];
   const ranWith: string[][] = [];
   let attackerRuns = 0;
+  let app = '';
+  const said: string[] = [];
   const host = (req: ContainerRequest, path: string) => req.mounts.find((m) => m.path === path)!.host;
   const deps = {
     remove: () => {},
+    say: (m: string) => said.push(m),
     home: () => ({ path: '/home-copy', dispose: () => {} }),
     judgePicks: [{ tool: 'claude' as const, model: 'j', vendor: 'anthropic' }],
     attackerPicks: [{ tool: 'claude' as const, model: 'k', vendor: 'anthropic' }],
     async run(req: ContainerRequest) {
       calls.push(req);
       let stdout = '';
+      if (req.name.endsWith('-app')) app = host(req, '/src');
       if (req.name.endsWith('-attacker'))
         stdout = attackerRuns++ === 0
           ? JSON.stringify({ tests: [{ file: 'page2.spec.ts', title: 'later pages follow', code: code('later pages follow') },
@@ -63,7 +67,7 @@ function setup(over: Over = {}) {
           : JSON.stringify({ confidence: over.confidence ?? 85, unchecked: ['real audio'], concerns: ['SECRET-CONCERN'] });
       if (req.name.endsWith('-e2e')) {
         ranWith.push(readdirSync(host(req, '/checks')).sort());
-        const outcome = over.outcome ?? 'expected';
+        const outcome = (app.includes('baseline') ? over.today : over.outcome) ?? 'expected';
         const specs = (p: string) => [
           ...(outcome === 'none' ? [] : [{ title: 'later pages follow', tests: [{ status: p === 'phone' ? outcome : 'expected' }] }]),
           { title: 'plays again', tests: [{ status: 'expected' }] }];
@@ -89,7 +93,7 @@ function setup(over: Over = {}) {
     return out.event;
   };
   const agents = () => calls.filter((c) => /-(attacker|judge)$/.test(c.name));
-  return { dir, calls, ranWith, go, event, agents };
+  return { dir, calls, ranWith, go, event, agents, said };
 }
 
 test('shouldRunAttackTestsWithoutAnyLogin', async () => {
@@ -124,6 +128,27 @@ test('shouldDropADefectTheJudgeCallsWrong', async () => {
   assert.equal(e.proven, null);
   assert.equal(e.attacked, true);
   assert.equal(e.confidence, 85);
+});
+
+test('shouldNotSendBackAFailureTheJudgeCallsOld', async () => {
+  const s = setup({ outcome: 'unexpected', today: 'unexpected', ruling: 'old', second: true });
+  const e = await s.event();
+  assert.equal(e.proven, null);
+  assert.equal(e.confidence, 85);
+  assert.match(e.notes, /page2\.spec\.ts.*judged old/);
+  assert.match(s.said.join('\n'), /not sent back.*page2\.spec\.ts/);
+  assert.match(readFileSync(join(s.dir, 'out/attack/view/failures/page2.spec.ts.today.txt'), 'utf8'), /second line/);
+});
+
+test('shouldNotAcceptOldForATestThatPassesOnTodaysCode', async () => {
+  const e = await setup({ outcome: 'unexpected', today: 'expected', ruling: 'old', second: true }).event();
+  assert.equal(e.confidence, null);
+  assert.match(e.notes, /judged unsure/);
+});
+
+test('shouldNotCountAsAttackedWhenEveryFailureWasOld', async () => {
+  const e = await setup({ outcome: 'unexpected', today: 'unexpected', ruling: 'old' }).event();
+  assert.equal(e.attacked, false);
 });
 
 test('shouldNotCountAsAttackedWhenEveryFailureWasAWrongTest', async () => {
