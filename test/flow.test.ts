@@ -740,6 +740,48 @@ test('shouldRejectTheDefinitionWhenTheSizeIsMissing', async () => {
   assert.match(read(dir, 'escalation.md'), /must say size/);
 });
 
+test('shouldReplaceTheSizeLineTheDefinerWroteItself', async () => {
+  const s = setup({ size: 'bug' });
+  const run = s.deps.run;
+  s.deps.run = async (req) => {
+    if (req.name.endsWith('-definer'))
+      writeFileSync(join(req.mounts.find((m) => m.path === '/done')!.host, 'done.md'), 'Size: bug (one criterion, one test)\n\n1. works');
+    return run(req);
+  };
+  const dir = await create(s);
+  assert.equal(read(dir, 'done/done.md'), 'Size: small bug (one test)\n\n1. works');
+});
+
+test('shouldShipAPreviewOnceTheProjectHasShippingSettings', async () => {
+  const s = setup();
+  const dir = await create(s);
+  await approve(s.deps, dir);
+  await drive(s.deps, dir);
+  assert.equal(loadState(dir).phase, 'preview');
+  await assert.rejects(shipNow(s.deps, dir), /no shipping settings/);
+
+  const file = join(s.deps.root, 'projects/app.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ship: { branch: 'main', workflow: 'deploy.yml' } }));
+  const checkShip = s.deps.checkShip;
+  s.deps.checkShip = () => { throw new Error('HEAD is not what origin has'); };
+  await assert.rejects(shipNow(s.deps, dir), /origin has/);
+  assert.equal(loadState(dir).phase, 'preview');
+
+  s.deps.checkShip = checkShip;
+  const base = loadState(dir).baseCommit;
+  const sent: string[] = [];
+  s.deps.remote = () => ({ head: () => sent.at(-1) ?? base, squash: () => 'squashed', revert: () => 'undone',
+    reverts: () => false, push: (commit) => { sent.push(commit); }, deploy: () => 'success' });
+  await shipNow(s.deps, dir);
+  const state = loadState(dir);
+  assert.equal(state.phase, 'shipped');
+  assert.equal(state.decidedBy, 'user');
+  assert.equal(state.threshold, 80);
+  assert.deepEqual(sent, ['squashed']);
+  assert.match(s.said.join('\n'), /never attacked/);
+  assert.equal(readRecord(s.deps.root).at(-1)!.event, 'decision');
+});
+
 test('shouldKeepOneSizeLineWhenDoneIsRedefined', async () => {
   const s = setup({ size: 'bug' });
   const dir = await create(s);

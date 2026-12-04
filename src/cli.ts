@@ -22,7 +22,7 @@ factory run <run>
 factory answer <run> "<text>" [--add-runs N] [--add-hours H] [--rule ID=pass|fail]... [--redefine]
 factory fix-test <run> "<what is wrong>"
 factory verdict <run> yes|no
-factory ship <run>
+factory ship <run> [--project <name>]
 factory rollback <run>
 factory stop <run>
 factory record
@@ -79,7 +79,7 @@ async function main(): Promise<void> {
       break;
     }
     case 'fix-test': await fixTest(deps, runDir(root, need(first)), need(second)); break;
-    case 'ship': await shipNow(deps, runDir(root, need(first))); break;
+    case 'ship': await shipNow(deps, runDir(root, need(first)), values.project); break;
     case 'stop': await stopRun(deps, runDir(root, need(first))); break; // takes the run itself, after ending whoever has it
     case 'rollback': await rollbackRun(deps, runDir(root, need(first))); break;
     case 'ui': {

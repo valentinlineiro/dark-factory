@@ -33,7 +33,8 @@ where tests depend on timing until a trial shows they hold up.
     src/cli.ts verdict <run> yes|no
 
     src/cli.ts ship <run>        # ship what the factory would not, or resume a ship that stopped
-                                 # (a run out of builds too, if only an attack stopped it)
+                                 # (a run out of builds too, if only an attack stopped it, and a
+                                 # preview once its project has "ship"; --project <name> if not the folder's)
     src/cli.ts rollback <run>
     src/cli.ts stop <run>        # end the work and the run for good; not while it is shipping
     src/cli.ts record            # confidence against what happened; touches and time per run

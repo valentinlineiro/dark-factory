@@ -148,7 +148,7 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
 
 /** The user approves the size with everything else, so it goes where they read. */
 function recordSize(dir: string, size: Size): void {
-  const text = readOutput(join(dir, 'done'), 'done.md').replace(/^Size: (?:small bug \(one test\)|full)(?:\r?\n|$)(?:\r?\n)?/gm, '');
+  const text = readOutput(join(dir, 'done'), 'done.md').replace(/^Size: (?:small bug|bug|full)(?: \([^)\n]*\))?[ \t]*(?:\r?\n|$)(?:\r?\n)?/gm, '');
   writeFileSync(join(dir, 'done/done.md'), `Size: ${size === 'bug' ? 'small bug (one test)' : 'full'}\n\n${text}`);
   writeFileSync(join(dir, 'size'), size);
 }
@@ -381,6 +381,12 @@ async function work(deps: Deps, dir: string): Promise<void> {
   }
 }
 
+function thresholdOf({ threshold = 80 }: NonNullable<Project['ship']>): number {
+  if (!(Number.isInteger(threshold) && threshold >= 0 && threshold <= 100))
+    throw new Error(`ship.threshold must be a whole number from 0 to 100, not ${threshold}`);
+  return threshold;
+}
+
 export async function createRun(deps: Deps, repo: string, goal: string, name?: string): Promise<string> {
   const source = resolve(repo);
   const settings: Project = JSON.parse(readFileSync(join(deps.root, 'projects', `${name ?? basename(source)}.json`), 'utf8'));
@@ -390,9 +396,7 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
     throw new Error(`cpus must be a whole number from 1, not ${cpus}`);
   let threshold: number | null = null;
   if (settings.ship) {
-    threshold = settings.ship.threshold ?? 80;
-    if (!(Number.isInteger(threshold) && threshold >= 0 && threshold <= 100))
-      throw new Error(`ship.threshold must be a whole number from 0 to 100, not ${threshold}`);
+    threshold = thresholdOf(settings.ship);
     settings.ship.url = deps.checkShip(source, settings.ship.branch, commit);
   }
   if (dirty) deps.say(`Note: ${source} has uncommitted changes. The run builds from ${commit.slice(0, 8)} without them.`);
@@ -492,9 +496,23 @@ export async function answer(deps: Deps, dir: string, text: string, options: Ans
 }
 
 /** The user ships what the factory would not, or resumes a ship that stopped. */
-export async function shipNow(deps: Deps, dir: string): Promise<void> {
-  apply(dir, loadState(dir), { type: 'forceShip' });
+export async function shipNow(deps: Deps, dir: string, name?: string): Promise<void> {
+  const state = loadState(dir);
+  if (state.phase !== 'preview') apply(dir, state, { type: 'forceShip' });
+  else shipPreview(deps, dir, state, name);
   await drive(deps, dir);
+}
+
+/** A preview run holds no shipping settings: they are read from the project's file as it is now. */
+function shipPreview(deps: Deps, dir: string, state: RunState, name = basename(state.repo)): void {
+  const file = join(deps.root, 'projects', `${name}.json`);
+  const { ship }: Project = JSON.parse(readFileSync(file, 'utf8'));
+  if (!ship) throw new Error(`${file} has no shipping settings: add "ship", then ship again`);
+  const threshold = thresholdOf(ship);
+  ship.url = deps.checkShip(state.repo, ship.branch, state.baseCommit);
+  writeFileSync(join(dir, 'project.json'), JSON.stringify({ ...project(dir), ship }, null, 2));
+  deps.say('Note: this run was a preview, so the change was never attacked.');
+  apply(dir, state, { type: 'forceShip', threshold });
 }
 
 export async function rollbackRun(deps: Deps, dir: string): Promise<void> {

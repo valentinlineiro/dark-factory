@@ -44,7 +44,7 @@ export type Event =
   | { type: 'limit'; role: Role; reason: string }
   | { type: 'answered'; text: string; addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'> }
   | { type: 'attacked'; proven: string | null; protected: string[]; confidence: number | null; attacked: boolean; notes: string }
-  | { type: 'forceShip' }
+  | { type: 'forceShip'; threshold?: number } // threshold: only for a preview, which has none
   | { type: 'pushing'; commit: string }
   | { type: 'sent' }
   | { type: 'shipped' }
@@ -240,6 +240,8 @@ export function step(state: RunState, event: Event): RunState {
       require('attacking');
       return decide(state, event);
     case 'forceShip':
+      if (state.phase === 'preview' && event.threshold !== undefined)
+        return { ...state, phase: 'shipping', decidedBy: 'user', threshold: event.threshold };
       require('escalated');
       if (!awaitsShipDecision(state) && state.escalation!.kind !== 'ship') throw new InvalidTransition('nothing here is waiting to ship');
       return { ...state, phase: 'shipping', decidedBy: 'user', escalation: null };
