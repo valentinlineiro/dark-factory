@@ -30,6 +30,7 @@ export function serve(sheets: Sheet[]): Server {
       await server.hold;
       return server.reply ? answer(server.reply.status, server.reply.body) : answer(202, { started: true });
     }
+    if (url === '/api/projects') return answer(200, ['meridian', 'piano-coach']);
     if (url === '/api/runs') return answer(200, server.rows);
     if (url === '/api/record') return answer(200, { bands: [{ band: '80-89', yes: 2, no: 0, rolledBack: 1, unknown: 3 }],
       runs: [{ id: 'r1', project: 'piano-coach', phase: 'shipped', touches: 4, afterApproval: null, activeMin: 31 }] });

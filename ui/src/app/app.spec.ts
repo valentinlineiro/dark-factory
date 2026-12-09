@@ -58,6 +58,35 @@ describe('the list', () => {
     expect(text()).toContain('piano-coach');
   });
 
+  it('shouldChooseNoProjectForYouWhenStartingARun', async () => {
+    localStorage.removeItem('factory-project');
+    serve([sheet()]);
+    await open();
+    await press('New run');
+    expect(el().querySelector<HTMLSelectElement>('select')!.value).toBe('');
+    await type('textarea', 'a goal');
+    expect(el().querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(true);
+  });
+
+  it('shouldOpenTheNewRunAsSoonAsItExistsWhenARunIsStarted', async () => {
+    const server = serve([sheet({ id: 'old' })]);
+    await open();
+    await press('New run');
+    const select = el().querySelector<HTMLSelectElement>('select')!;
+    select.value = 'meridian';
+    select.dispatchEvent(new Event('change'));
+    await type('textarea', 'a goal');
+    const fresh = sheet({ id: 'fresh', goal: 'a goal', since: '2026-12-09T00:00:00Z' });
+    server.rows = [...server.rows, fresh];
+    server.sheets['fresh'] = fresh;
+    await press('Start');
+    await new Promise((r) => setTimeout(r, 1200));
+    await settle();
+    expect(server.posted.at(-1)).toEqual({ url: '/api/new', body: { project: 'meridian', goal: 'a goal' } });
+    expect(text()).toContain('run fresh');
+    expect(localStorage.getItem('factory-project')).toBe('meridian');
+  });
+
   it('shouldOfferToTryTheBuildWhenAShipDecisionWaits', async () => {
     serve([sheet({ need: 'ship' })]);
     await open();

@@ -7,6 +7,8 @@ import { SheetView } from './sheet-view';
 import { SHORT } from './words';
 
 const POLL_MS = 5000;
+const START_POLL_MS = 1000;
+const START_POLLS = 30;
 
 @Component({
   selector: 'app-root',
@@ -54,16 +56,27 @@ export class App {
     try {
       const projects = await this.api.projects();
       this.projects.set(projects);
-      if (!projects.includes(this.project())) this.project.set(projects[0] ?? '');
+      // No project is chosen for you, except the one you used last.
+      const last = localStorage.getItem('factory-project') ?? '';
+      this.project.set(projects.includes(last) ? last : '');
     } catch { this.problem.set('The factory cannot be reached.'); }
   }
 
   async begin() {
+    const known = new Set(this.rows().map((r) => r.id));
     const result = await this.api.begin(this.project(), this.goal());
     if (!result.ok) return this.problem.set(result.reason);
+    localStorage.setItem('factory-project', this.project());
     this.goal.set('');
     this.starting.set(false);
-    this.started.set(true); // the run shows under Working once it has measured today's tests
+    this.started.set(true);
+    // The run's folder appears within seconds: open it as soon as it does.
+    for (let i = 0; i < START_POLLS; i++) {
+      await new Promise((resolve) => setTimeout(resolve, START_POLL_MS));
+      await this.refresh();
+      const fresh = this.rows().find((r) => !known.has(r.id));
+      if (fresh) return void (this.started.set(false), await this.open(fresh.id));
+    }
   }
 
   async open(id: string) {

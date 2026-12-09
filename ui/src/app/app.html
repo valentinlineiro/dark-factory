@@ -18,6 +18,7 @@
           @if (!projects().length) { <p class="empty">No project has a repository beside the factory.</p> } @else {
             <label>Project
               <select [value]="project()" (change)="project.set($any($event.target).value)">
+                <option value="" [selected]="!project()">Choose a project</option>
                 @for (p of projects(); track p) { <option [value]="p">{{ p }}</option> }
               </select>
             </label>
@@ -25,13 +26,13 @@
               <textarea rows="5" [value]="goal()" (input)="goal.set($any($event.target).value)"></textarea>
             </label>
             @if (problem()) { <p role="alert">{{ problem() }}</p> }
-            <button type="submit" [disabled]="!goal().trim()">Start</button>
+            <button type="submit" [disabled]="!project() || !goal().trim()">Start</button>
           }
           <button type="button" class="link" (click)="starting.set(false)">Cancel</button>
         </form>
       } @else {
         <button type="button" (click)="openForm()">New run</button>
-        @if (started()) { <p>Started. It appears under Working once it has measured today's tests (a few minutes). Nothing shows if it fails first: see runs/new.log.</p> }
+        @if (started()) { <p>Starting. The run opens here as soon as it exists. If nothing appears, it failed first: see runs/new.log.</p> }
       }
       <h2>Waiting on you</h2>
       <ul>
