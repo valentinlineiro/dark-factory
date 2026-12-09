@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the frozen tests against the app on localhost. Tests save screenshots into $SHOTS.
 set -uo pipefail
-node -e '
+NODE_TLS_REJECT_UNAUTHORIZED=0 node -e '
   const url = process.env.BASE_URL, until = Date.now() + 180_000;
   (async () => {
     while (Date.now() < until) {

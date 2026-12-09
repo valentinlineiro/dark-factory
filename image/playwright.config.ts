@@ -7,7 +7,7 @@ module.exports = {
   retries: 0,
   forbidOnly: true,
   timeout: 60_000,
-  use: { baseURL: process.env.BASE_URL },
+  use: { baseURL: process.env.BASE_URL, ignoreHTTPSErrors: true }, // the app under test may serve a self-signed certificate
   projects: [
     { name: 'ipad', use: { ...devices['iPad (gen 7) landscape'] } },
     { name: 'phone', use: { ...devices['iPhone 13 landscape'] } },

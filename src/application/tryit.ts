@@ -35,7 +35,7 @@ export async function tryBuild(deps: TryDeps, dir: string): Promise<string> {
   const started = await deps.run({ name: TRY_CONTAINER, argv: ['bash', '-c', project.serve], mounts, workdir: '/src',
     timeoutMs: 86_400_000, detach: true, ports: [`127.0.0.1:${port}:${port}`] });
   if (started.code !== 0) throw new Error(`could not serve it (is port ${port} in use?):\n${started.stderr.slice(-1500)}`);
-  const url = `http://127.0.0.1:${port}`;
+  const url = `${new URL(project.url).protocol}//127.0.0.1:${port}`;
   writeFileSync(marker(deps.root), JSON.stringify({ id: basename(dir), url }));
   deps.say(`Try it at ${url}`);
   return url;
