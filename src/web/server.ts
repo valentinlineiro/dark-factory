@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { rows, sheet, shotPath } from '../application/sheet.ts';
+import { recordView } from '../application/record-view.ts';
 import { runDir } from '../adapters/store.ts';
 import { ACTIONS, decide, Refused } from './actions.ts';
 
@@ -42,6 +43,7 @@ const matches = (given: unknown, token: string) =>
 function api(options: Options, res: http.ServerResponse, parts: string[]): void {
   const [runs, id, shots, viewport, name] = parts;
   if (runs === 'projects' && parts.length === 1) return sendJson(res, 200, startable(options.root));
+  if (runs === 'record' && parts.length === 1) return sendJson(res, 200, recordView(options.root));
   if (runs !== 'runs') return send(res, 404, 'not found');
   if (id === undefined) return sendJson(res, 200, rows(options.root));
   if (shots === undefined) return sendJson(res, 200, sheet(options.root, id));

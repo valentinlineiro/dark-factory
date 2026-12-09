@@ -1,7 +1,7 @@
 // The page: what waits for you at the left, one sheet at the right.
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import type { Row, Sheet } from '../../../src/application/sheet-types';
+import type { RecordView, Row, Sheet } from '../../../src/application/sheet-types';
 import { Api, Unauthorized } from './api';
 import { SheetView } from './sheet-view';
 import { SHORT } from './words';
@@ -28,6 +28,8 @@ export class App {
   goal = signal('');
   problem = signal('');
   started = signal(false);
+  record = signal<RecordView | null>(null);
+  showRecord = signal(false);
 
   waiting = computed(() => this.rows().filter((r) => r.need && !r.aside));
   working = computed(() => this.rows().filter((r) => r.busy));
@@ -38,6 +40,11 @@ export class App {
     void this.refresh();
     const timer = setInterval(() => void this.refresh(), POLL_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
+
+  async toggleRecord() {
+    this.showRecord.set(!this.showRecord());
+    if (this.showRecord()) try { this.record.set(await this.api.record()); } catch { this.record.set(null); }
   }
 
   async openForm() {

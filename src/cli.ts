@@ -7,13 +7,13 @@ import { prepareHome } from './adapters/tools.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
 import { popup, printable } from './adapters/notify.ts';
-import { loadState, readRuns, runDir } from './adapters/store.ts';
-import { touches } from './domain/touches.ts';
+import { loadState, runDir } from './adapters/store.ts';
 import { takeLock } from './adapters/lock.ts';
 import { OPTIONS } from './cli-options.ts';
 import { randomBytes } from 'node:crypto';
 import { createServer } from './web/server.ts';
 import { beginner, starter } from './web/start.ts';
+import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
 import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
@@ -100,11 +100,7 @@ async function main(): Promise<void> {
     case 'untry': untry({ root, remove: removeContainer }); break;
     case 'record':
       console.table(summary(readRecord(root)));
-      console.table(readRuns(root).map(({ state, entries, handShipped }) => {
-        const { total, afterApproval } = touches(entries, handShipped);
-        return { run: state.id, phase: state.phase, touches: total, 'after approval': afterApproval ?? '-',
-          'active min': Math.round(state.activeMs / 60_000) };
-      }));
+      console.table(recordView(root).runs.map((r) => ({ run: r.id, phase: r.phase, touches: r.touches, 'after approval': r.afterApproval ?? '-', 'active min': r.activeMin })));
       break;
     case 'verdict':
       if (second !== 'yes' && second !== 'no') throw new Usage(USAGE);

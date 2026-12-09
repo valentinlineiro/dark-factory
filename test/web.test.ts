@@ -309,3 +309,11 @@ test('shouldStartANewRunOnlyForAProjectWhoseRepositoryIsBesideTheFactory', async
   assert.equal((await post({ project: 'app', goal: ' --fix it ' })).status, 202);
   assert.deepEqual(s.begun, [['new', '--project', 'app', '--', join(dirname(s.base), 'app'), '--fix it']]);
 });
+
+test('shouldServeTheRecordWithAllBandsAndEachRunsTouches', async () => {
+  const s = await serve();
+  const body = await (await s.get('/api/record')).json();
+  assert.deepEqual(body.bands.map((b: { band: string }) => b.band), ['0-49', '50-79', '80-89', '90-100', 'none']);
+  assert.deepEqual(body.runs.map((r: { id: string; project: string }) => [r.id, r.project]), [['r1', 'piano-coach']]);
+  assert.equal((await s.get('/api/record', null)).status, 401);
+});

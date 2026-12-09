@@ -1,6 +1,6 @@
 // The factory's server. The key arrives once in the link and stays in this tab only.
 import { Injectable } from '@angular/core';
-import type { Row, Sheet } from '../../../src/application/sheet-types';
+import type { RecordView, Row, Sheet } from '../../../src/application/sheet-types';
 
 export class Unauthorized extends Error {}
 
@@ -41,6 +41,7 @@ export class Api {
     return this.shots.get(at)!;
   }
 
+  record = () => this.read<RecordView>('/api/record');
   projects = () => this.read<string[]>('/api/projects');
 
   async begin(project: string, goal: string): Promise<{ ok: true } | { ok: false; reason: string }> {

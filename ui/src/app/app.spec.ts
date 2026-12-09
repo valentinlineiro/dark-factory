@@ -49,6 +49,15 @@ describe('the list', () => {
     expect(text()).not.toContain('Try the build');
   });
 
+  it('shouldShowTheRecordWithUnknownKeptApartFromYesWhenRecordIsOpened', async () => {
+    serve([sheet()]);
+    await open();
+    await press('Record');
+    expect(text()).toContain('No verdict yet is not a yes');
+    expect(text()).toContain('80-89');
+    expect(text()).toContain('piano-coach');
+  });
+
   it('shouldOfferToTryTheBuildWhenAShipDecisionWaits', async () => {
     serve([sheet({ need: 'ship' })]);
     await open();

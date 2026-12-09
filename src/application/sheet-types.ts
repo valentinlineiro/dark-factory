@@ -17,3 +17,9 @@ export interface Sheet extends Row {
   /** Where this run's build is being served for the user to try, if it is. */
   trying: string | null;
 }
+
+/** What happened to shipped changes, by confidence band, and what each run cost the user. */
+export interface RecordView {
+  bands: { band: string; yes: number; no: number; rolledBack: number; unknown: number }[];
+  runs: { id: string; project: string; phase: string; touches: number; afterApproval: number | null; activeMin: number }[];
+}

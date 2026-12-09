@@ -1,5 +1,6 @@
 <header>
   <strong>dark-factory</strong>
+  <button type="button" class="link" [attr.aria-pressed]="showRecord()" (click)="toggleRecord()">Record</button>
   <span>{{ waiting().length ? 'Needs you: ' + waiting().length : 'Nothing needs you' }}</span>
 </header>
 
@@ -66,7 +67,27 @@
       }
     </nav>
     <main>
-      @if (sheet(); as s) {
+      @if (showRecord()) {
+        <div class="sheet">
+          @if (record(); as r) {
+            <h2>Shipped changes, by confidence</h2>
+            <table>
+              <thead><tr><th>Confidence</th><th>It worked</th><th>It did not</th><th>Rolled back</th><th>No verdict yet</th></tr></thead>
+              <tbody>@for (b of r.bands; track b.band) {
+                <tr><td>{{ b.band }}</td><td>{{ b.yes }}</td><td>{{ b.no }}</td><td>{{ b.rolledBack }}</td><td>{{ b.unknown }}</td></tr>
+              }</tbody>
+            </table>
+            <p>No verdict yet is not a yes: it counts as unknown.</p>
+            <h2>What each run asked of you</h2>
+            <table>
+              <thead><tr><th>Run</th><th>Project</th><th>Phase</th><th>Touches</th><th>After approval</th><th>Active min</th></tr></thead>
+              <tbody>@for (x of r.runs; track x.id) {
+                <tr><td>{{ x.id }}</td><td>{{ x.project }}</td><td>{{ x.phase }}</td><td>{{ x.touches }}</td><td>{{ x.afterApproval ?? '-' }}</td><td>{{ x.activeMin }}</td></tr>
+              }</tbody>
+            </table>
+          } @else { <p>The record cannot be read.</p> }
+        </div>
+      } @else if (sheet(); as s) {
         <app-sheet [sheet]="s" [stale]="state() === 'unreachable'" (acted)="refresh()" />
       } @else {
         <div class="sheet blank">
