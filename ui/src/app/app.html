@@ -92,7 +92,7 @@
         <app-sheet [sheet]="s" [stale]="state() === 'unreachable'" (acted)="refresh()" />
       } @else {
         <div class="sheet blank">
-          <p>{{ state() === 'loading' ? 'Reading the runs…' : 'Nothing is waiting for you. A pop-up will tell you when that changes.' }}</p>
+          <p>{{ state() === 'loading' ? 'Reading the runs…' : selectedRow()?.busy ? 'This run is starting: ' + (selectedRow()?.progress ?? 'measuring the tests that pass today.') : 'Nothing is waiting for you. A pop-up will tell you when that changes.' }}</p>
         </div>
       }
     </main>

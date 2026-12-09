@@ -2,13 +2,37 @@
   "install": "npm ci --no-audit --no-fund",
   "cpus": 2,
   "checks": [
-    { "cmd": "npm run web:build" },
-    { "cmd": "npm run typecheck" },
-    { "cmd": "npm test", "countPattern": "\\bTests\\s+(\\d+) passed" },
-    { "cmd": "npm run web:test", "countPattern": "\\bTests\\s+(\\d+) passed" }
+    {
+      "cmd": "npm run web:build"
+    },
+    {
+      "cmd": "npm run typecheck"
+    },
+    {
+      "cmd": "npm test",
+      "countPattern": "\\bTests\\s+(\\d+) passed"
+    },
+    {
+      "cmd": "npm run web:test",
+      "countPattern": "\\bTests\\s+(\\d+) passed"
+    }
   ],
   "serve": "node scripts/e2e-setup.ts && npm run web:build && npx wrangler dev --port 8789 --ip 0.0.0.0 --show-interactive-dev-session=false",
   "url": "http://localhost:8789",
-  "testFiles": [".spec.ts", ".test.ts"],
-  "configFiles": ["package.json", "package-lock.json", "tsconfig*.json", "vitest.config.*", "playwright.config.ts", "wrangler*.jsonc", "web/package.json", "web/angular.json", "web/tsconfig*.json"]
+  "testFiles": [
+    ".spec.ts",
+    ".test.ts"
+  ],
+  "configFiles": [
+    "package.json",
+    "package-lock.json",
+    "tsconfig*.json",
+    "vitest.config.*",
+    "playwright.config.ts",
+    "wrangler*.jsonc",
+    "web/package.json",
+    "web/angular.json",
+    "web/tsconfig*.json"
+  ],
+  "testNote": "The app is behind a login: every page redirects to /login until a session exists, so tests that only mock the API never reach the page. Each test must sign in first: goto('/login?next=%2Fgames'), fill input[name=\"email\"] with 'owner@localhost' and input[name=\"password\"] with 'local-dev-password-123', click button[type=\"submit\"], and wait for the redirect. scripts/e2e-setup.ts and tests/e2e/frontend.spec.ts in the repository show how the app is run and signed in locally. The served app has a real local database with an owner already created; routes that read or write data may be mocked with page.route after signing in."
 }

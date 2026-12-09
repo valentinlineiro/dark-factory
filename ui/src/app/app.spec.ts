@@ -87,6 +87,18 @@ describe('the list', () => {
     expect(localStorage.getItem('factory-project')).toBe('meridian');
   });
 
+  it('shouldSayARunIsStartingAndNotUnreachableWhenItHasNoStateYet', async () => {
+    const server = serve([sheet({ id: 'old' })]);
+    server.rows = [...server.rows, { ...sheet({ id: 'new', need: null, busy: true, project: '', goal: '' }) }];
+    delete server.sheets['new']; // the server has nothing to send for it: a 404
+    await open();
+    const starting = [...el().querySelectorAll('nav button')].find((b) => b.textContent!.trim().startsWith('new'))!;
+    (starting as HTMLButtonElement).click();
+    await settle();
+    expect(text()).toContain('This run is starting');
+    expect(text()).not.toContain('cannot be reached');
+  });
+
   it('shouldOfferToTryTheBuildWhenAShipDecisionWaits', async () => {
     serve([sheet({ need: 'ship' })]);
     await open();

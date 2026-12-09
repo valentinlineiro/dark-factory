@@ -100,9 +100,16 @@ async function agent<T>(deps: Deps, dir: string, state: RunState, role: 'definer
   return { result, state: charged(dir, state, role, result.attempts, Date.now() - started) };
 }
 
-const prompt = (deps: Deps, role: string, state: RunState) => [
+/** What the project says about its tests, for whoever writes them. */
+const testNote = (dir: string) => {
+  const note = project(dir).testNote;
+  return note ? [`About this project's tests:\n${note}`] : [];
+};
+
+const prompt = (deps: Deps, dir: string, role: string, state: RunState) => [
   readFileSync(join(deps.root, 'prompts', `${role}.md`), 'utf8'),
   `Goal: ${state.goal}`,
+  ...(role === 'definer' ? testNote(dir) : []),
   ...(state.note ? [`Since the last attempt:\n${state.note}`] : []),
 ].join('\n\n');
 
@@ -115,7 +122,7 @@ async function define(deps: Deps, dir: string, state: RunState): Promise<RunStat
   if (existsSync(join(dir, 'done'))) cpSync(join(dir, 'done'), out, { recursive: true });
   else mkdirSync(out);
 
-  const { result, state: after } = await agent(deps, dir, state, 'definer', prompt(deps, 'definer', state), [
+  const { result, state: after } = await agent(deps, dir, state, 'definer', prompt(deps, dir, 'definer', state), [
     { host: repo, path: '/src', readOnly: true }, { host: out, path: '/done', readOnly: false },
   ], (v) => {
     const answer = parseDefiner(v);
@@ -181,6 +188,7 @@ async function fixing(deps: Deps, dir: string, state: RunState): Promise<RunStat
   const report = join(dir, 'report.txt');
   const asked = [
     readFileSync(join(deps.root, 'prompts/fixer.md'), 'utf8'), `Goal: ${state.goal}`,
+    ...testNote(dir),
     `Why a test is suspected:\n${state.fault}`,
     ...(existsSync(report) ? [`Latest check report:\n${readFileSync(report, 'utf8')}`] : []),
   ].join('\n\n');
@@ -227,7 +235,7 @@ async function build(deps: Deps, dir: string, state: RunState): Promise<RunState
   const given = fresh(join(dir, 'out/builder/done'));
   for (const file of ['done.md', 'sketch.md']) cpSync(join(dir, 'frozen', file), join(given, file));
 
-  const { result, state: after } = await agent(deps, dir, state, 'builder', prompt(deps, 'builder', state), [
+  const { result, state: after } = await agent(deps, dir, state, 'builder', prompt(deps, dir, 'builder', state), [
     { host: join(dir, 'work'), path: '/src', readOnly: false }, { host: given, path: '/done', readOnly: true },
   ], parseBuilder);
   if (!result.ok) return apply(dir, after, gaveUp(after, 'builder', result.reason));

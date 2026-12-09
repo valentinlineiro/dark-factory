@@ -33,6 +33,7 @@ export class App {
   record = signal<RecordView | null>(null);
   showRecord = signal(false);
 
+  selectedRow = computed(() => this.rows().find((r) => r.id === this.selected()));
   waiting = computed(() => this.rows().filter((r) => r.need && !r.aside));
   working = computed(() => this.rows().filter((r) => r.busy));
   broken = computed(() => this.rows().filter((r) => r.error && !r.aside));
@@ -93,7 +94,8 @@ export class App {
       const id = rows.some((r) => r.id === this.selected()) ? this.selected() : (this.waiting()[0]?.id ?? null);
       this.selected.set(id);
       const row = rows.find((r) => r.id === id);
-      if (!row || row.error) this.sheet.set(null);
+      // A run still measuring today's tests has no state yet, so no sheet: that is not the factory being gone.
+      if (!row || row.error || !row.project) this.sheet.set(null);
       else {
         const sheet = await this.api.sheet(row.id);
         if (this.selected() === sheet.id) this.sheet.set(sheet);

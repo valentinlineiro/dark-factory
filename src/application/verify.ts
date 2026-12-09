@@ -14,6 +14,8 @@ export interface Project {
   serve: string; url: string; testFiles: string[]; configFiles: string[];
   /** Processors for install and checks: as many as the machine that gates the deploy. */
   cpus?: number;
+  /** What whoever writes this project's tests must know that the repository does not say, such as how to sign in. */
+  testNote?: string;
   /** The iPad and phone tests run at once. */
   sideBySide?: boolean;
   /** Present: the factory may merge and deploy. url is filled in when a run starts. */

@@ -33,7 +33,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** The size the definer answers, the test file it writes, and one it names like an attack test. */
   size?: string; spec?: string; plantsAttack?: boolean;
   /** The builder commits on its first this many runs only; noHead: its commit cannot be read. */
-  commits?: number; noHead?: boolean; builderMinutes?: number } = {}) {
+  commits?: number; noHead?: boolean; builderMinutes?: number; testNote?: string } = {}) {
   let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
@@ -46,6 +46,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   mkdirSync(join(root, 'projects'));
   writeFileSync(join(root, 'projects/app.json'), JSON.stringify({
     install: 'true', checks: [{ cmd: 'npm test' }], serve: 'serve', url: 'http://localhost:1', testFiles: ['.spec.ts'], configFiles: [],
+    ...(over.testNote ? { testNote: over.testNote } : {}),
     ...(ships ? { ship: { branch: 'main', workflow: 'deploy.yml' } } : {}) }));
   const repo = join(root, 'app');
   mkdirSync(repo);
@@ -254,6 +255,13 @@ test('shouldRejectDoneWhenACriterionNamesATestThatDoesNotExist', async () => {
 
 const prompts = (s: ReturnType<typeof setup>, role: string) =>
   s.calls.filter((c) => c.name.endsWith(`-${role}`)).map((c) => c.argv.join(' '));
+
+test('shouldGiveTheDefinerTheProjectsTestNoteWhenItHasOne', async () => {
+  const s = setup({ testNote: 'Sign in at /login first.' });
+  await create(s);
+  assert.match(prompts(s, 'definer')[0], /About this project's tests:\nSign in at \/login first\./);
+  assert.doesNotMatch(prompts(setup(), 'definer')[0] ?? '', /About this project/);
+});
 
 test('shouldSendTheTestsBackToTheDefinerWhenTheRehearsalFindsFaults', async () => {
   const s = setup({ reviews: [['shot x shows no pressed key'], []] });
