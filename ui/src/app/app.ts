@@ -21,6 +21,13 @@ export class App {
   state = signal<'loading' | 'ok' | 'unreachable' | 'unauthorized'>('loading');
   showAside = signal(false);
   SHORT = SHORT;
+  // A new run: the form, what is typed, and how the last start went.
+  projects = signal<string[]>([]);
+  starting = signal(false);
+  project = signal('');
+  goal = signal('');
+  problem = signal('');
+  started = signal(false);
 
   waiting = computed(() => this.rows().filter((r) => r.need && !r.aside));
   working = computed(() => this.rows().filter((r) => r.busy));
@@ -31,6 +38,25 @@ export class App {
     void this.refresh();
     const timer = setInterval(() => void this.refresh(), POLL_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
+
+  async openForm() {
+    this.started.set(false);
+    this.problem.set('');
+    this.starting.set(true);
+    try {
+      const projects = await this.api.projects();
+      this.projects.set(projects);
+      if (!projects.includes(this.project())) this.project.set(projects[0] ?? '');
+    } catch { this.problem.set('The factory cannot be reached.'); }
+  }
+
+  async begin() {
+    const result = await this.api.begin(this.project(), this.goal());
+    if (!result.ok) return this.problem.set(result.reason);
+    this.goal.set('');
+    this.starting.set(false);
+    this.started.set(true); // the run shows under Working once it has measured today's tests
   }
 
   async open(id: string) {

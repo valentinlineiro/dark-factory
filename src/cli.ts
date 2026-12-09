@@ -13,7 +13,7 @@ import { takeLock } from './adapters/lock.ts';
 import { OPTIONS } from './cli-options.ts';
 import { randomBytes } from 'node:crypto';
 import { createServer } from './web/server.ts';
-import { starter } from './web/start.ts';
+import { beginner, starter } from './web/start.ts';
 import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
     case 'ui': {
       const port = number(values.port) ?? 4300;
       const token = randomBytes(32).toString('hex');
-      const server = createServer({ root, token, start: starter(root), dist: join(root, 'ui/dist/browser') });
+      const server = createServer({ root, token, start: starter(root), begin: beginner(root), dist: join(root, 'ui/dist/browser') });
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
         server.listen(port, '127.0.0.1', resolve);

@@ -1,16 +1,22 @@
 // The page's server. It can start a push to production and containers on this PC may reach it,
 // so every API request needs the token and the Host must be this machine's own.
 import * as http from 'node:http';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
-import { extname, join, normalize, sep } from 'node:path';
+import { dirname, extname, join, normalize, sep } from 'node:path';
 import { rows, sheet, shotPath } from '../application/sheet.ts';
 import { runDir } from '../adapters/store.ts';
 import { ACTIONS, decide, Refused } from './actions.ts';
 
 /** Starts a command on a run as its own process and calls exit when it ends. */
 export type Start = (id: string, action: string, args: string[], exit: () => void) => void;
-export interface Options { root: string; token: string; start: Start; dist: string }
+/** Starts `factory new` for a run that has no id yet. */
+export type Begin = (args: string[]) => void;
+export interface Options { root: string; token: string; start: Start; begin: Begin; dist: string }
+
+/** Projects the page may start a run for: a `projects/<name>.json` whose repository sits beside this one. */
+export const startable = (root: string) => readdirSync(join(root, 'projects')).filter((f) => f.endsWith('.json'))
+  .map((f) => f.slice(0, -5)).filter((name) => existsSync(join(dirname(root), name, '.git'))).sort();
 
 const HEADERS = {
   'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; " +
@@ -35,6 +41,7 @@ const matches = (given: unknown, token: string) =>
 
 function api(options: Options, res: http.ServerResponse, parts: string[]): void {
   const [runs, id, shots, viewport, name] = parts;
+  if (runs === 'projects' && parts.length === 1) return sendJson(res, 200, startable(options.root));
   if (runs !== 'runs') return send(res, 404, 'not found');
   if (id === undefined) return sendJson(res, 200, rows(options.root));
   if (shots === undefined) return sendJson(res, 200, sheet(options.root, id));
@@ -72,6 +79,16 @@ export function createServer(options: Options): http.Server {
   const starting = new Set<string>(); // started here and not yet ended: the run's own lock may not exist yet
   async function act(req: http.IncomingMessage, res: http.ServerResponse, parts: string[]): Promise<void> {
     const [runs, id, action] = parts;
+    if (runs === 'new' && parts.length === 1) {
+      const given = await body(req);
+      const { project, goal } = given;
+      if (typeof project !== 'string' || !startable(options.root).includes(project)) throw new Refused(400, 'choose a project');
+      if (typeof goal !== 'string' || !goal.trim() || goal.includes('\0')) throw new Refused(400, 'write the goal first');
+      try { options.begin(['new', '--project', project, '--', join(dirname(options.root), project), goal.trim()]); } catch {
+        throw new Refused(500, 'the command could not be started');
+      }
+      return sendJson(res, 202, { started: true });
+    }
     if (runs !== 'runs' || parts.length !== 3 || !Object.hasOwn(ACTIONS, action!)) return send(res, 404, 'not found');
     const given = await body(req);
     // No await from here to the start: two clicks cannot both pass.

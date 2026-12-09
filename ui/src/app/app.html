@@ -11,6 +11,27 @@
   }
   <div class="layout">
     <nav aria-label="Runs">
+      @if (starting()) {
+        <form (submit)="$event.preventDefault(); begin()">
+          <h2>New run</h2>
+          @if (!projects().length) { <p class="empty">No project has a repository beside the factory.</p> } @else {
+            <label>Project
+              <select [value]="project()" (change)="project.set($any($event.target).value)">
+                @for (p of projects(); track p) { <option [value]="p">{{ p }}</option> }
+              </select>
+            </label>
+            <label>Goal
+              <textarea rows="5" [value]="goal()" (input)="goal.set($any($event.target).value)"></textarea>
+            </label>
+            @if (problem()) { <p role="alert">{{ problem() }}</p> }
+            <button type="submit" [disabled]="!goal().trim()">Start</button>
+          }
+          <button type="button" class="link" (click)="starting.set(false)">Cancel</button>
+        </form>
+      } @else {
+        <button type="button" (click)="openForm()">New run</button>
+        @if (started()) { <p>Started. It appears under Working once it has measured today's tests (a few minutes). Nothing shows if it fails first: see runs/new.log.</p> }
+      }
       <h2>Waiting on you</h2>
       <ul>
         @for (r of waiting(); track r.id) {

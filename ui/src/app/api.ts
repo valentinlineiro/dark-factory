@@ -41,6 +41,14 @@ export class Api {
     return this.shots.get(at)!;
   }
 
+  projects = () => this.read<string[]>('/api/projects');
+
+  async begin(project: string, goal: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const response = await this.get('/api/new', { method: 'POST', body: JSON.stringify({ project, goal }) });
+    if (response.ok) return { ok: true };
+    return { ok: false, reason: (await response.json().catch(() => null))?.reason ?? `the factory answered ${response.status}` };
+  }
+
   async act(id: string, action: string, body: object): Promise<{ ok: true } | { ok: false; reason: string }> {
     const response = await this.get(`/api/runs/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: JSON.stringify(body) });
     if (response.ok) return { ok: true };

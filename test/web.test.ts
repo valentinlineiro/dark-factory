@@ -1,12 +1,12 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { OPTIONS } from '../src/cli-options.ts';
 import { takeLock } from '../src/adapters/lock.ts';
 import type { Escalation } from '../src/domain/run.ts';
 import { request, type Server } from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createServer, type Start } from '../src/web/server.ts';
 import { starter } from '../src/web/start.ts';
@@ -25,7 +25,8 @@ async function serve(built = true) {
   const started: [string, string, string[]][] = [];
   const done: (() => void)[] = [];
   const start: Start = (id, action, args, exit) => { started.push([id, action, args]); done.push(exit); };
-  const server = createServer({ root: base, token: TOKEN, start, dist });
+  const begun: string[][] = [];
+  const server = createServer({ root: base, token: TOKEN, start, begin: (args) => { begun.push(args); }, dist });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -40,7 +41,7 @@ async function serve(built = true) {
       res.on('end', () => resolve({ status: res.statusCode!, body }));
     }).end();
   });
-  return { base, dir, url, port, get, raw, started, done };
+  return { base, dir, url, port, get, raw, started, done, begun };
 }
 
 test('shouldServeTheRunsAndASheetWhenTheTokenIsRight', async () => {
@@ -291,4 +292,18 @@ test('shouldRefuseToStopWhenTheRunCannotBeStopped', async () => {
   const s = await acting({ ...escalation('ship'), pushed: 'dda6887' });
   assert.equal((await s.act('stop')).status, 409);
   assert.deepEqual(s.started, []);
+});
+
+test('shouldStartANewRunOnlyForAProjectWhoseRepositoryIsBesideTheFactory', async () => {
+  const s = await serve();
+  write(s.base, 'projects/app.json', '{}');
+  write(s.base, 'projects/ghost.json', '{}');
+  mkdirSync(join(dirname(s.base), 'app', '.git'), { recursive: true });
+  const post = (body: object) => fetch(`${s.url}/api/new`, { method: 'POST', headers: { 'x-factory-token': TOKEN }, body: JSON.stringify(body) });
+  assert.deepEqual(await (await s.get('/api/projects')).json(), ['app']);
+  for (const bad of [{ project: 'ghost', goal: 'x' }, { project: '../app', goal: 'x' }, { project: 'app', goal: '  ' }, {}])
+    assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+  assert.deepEqual(s.begun, []);
+  assert.equal((await post({ project: 'app', goal: ' --fix it ' })).status, 202);
+  assert.deepEqual(s.begun, [['new', '--project', 'app', '--', join(dirname(s.base), 'app'), '--fix it']]);
 });
