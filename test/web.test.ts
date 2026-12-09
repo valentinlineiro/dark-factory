@@ -141,6 +141,7 @@ test('shouldStartTheMatchingCommandWhenTheRunIsWaitingForIt', async () => {
     [escalation('limit'), 'answer', { text: 'go', addRuns: 5, addHours: 2 }, ['answer', '--add-runs=5', '--add-hours=2', '--', 'r1', 'go']],
     [escalation('unsure'), 'answer', { text: 'ok', rulings: { 1: 'pass', 2: 'fail' } }, ['answer', '--rule=1=pass', '--rule=2=fail', '--', 'r1', 'ok']],
     [escalation('builds'), 'answer', { text: 'again', redefine: true }, ['answer', '--redefine', '--', 'r1', 'again']],
+    [escalation('builds'), 'recheck', {}, ['recheck', '--', 'r1']],
     [escalation('protected'), 'ship', {}, ['ship', '--', 'r1']],
     [escalation('ship'), 'ship', {}, ['ship', '--', 'r1']],
     [{ ...escalation('ship'), pushed: 'dda6887' }, 'rollback', {}, ['rollback', '--', 'r1']],

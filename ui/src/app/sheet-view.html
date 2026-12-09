@@ -105,6 +105,9 @@
         <label>Your answer <textarea rows="4" [value]="text()" (input)="type($event)"></textarea></label>
         <label><input type="checkbox" [checked]="redefine()" (change)="redefine.set(checked($event))"> Rewrite “done” with this answer</label>
         <button type="button" class="primary" [disabled]="off() || !text().trim()" (click)="say()">Answer</button>
+        @if (s.stopKind === 'builds') {
+          <button type="button" [disabled]="off()" (click)="act('recheck')">Check this build again</button>
+        }
       }
       @if (writing()) {
         <label>What is wrong <textarea rows="4" [value]="text()" (input)="type($event)"></textarea></label>

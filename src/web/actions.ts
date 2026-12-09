@@ -18,7 +18,7 @@ const rules = (rulings: unknown) => Object.entries((rulings ?? {}) as Body).map(
 
 export const ACTIONS: Record<string, Need[] | 'any'> = {
   approve: ['approval', 'test-fix'], answer: ['answer', 'ship', 'test-fix', 'approval'], ship: ['ship', 'stopped-ship'],
-  rollback: ['stopped-ship', 'verdict'], verdict: ['verdict'], resume: ['resume'], try: ['ship', 'stopped-ship', 'verdict'], untry: 'any', aside: 'any', stop: 'any',
+  rollback: ['stopped-ship', 'verdict'], recheck: ['answer'], verdict: ['verdict'], resume: ['resume'], try: ['ship', 'stopped-ship', 'verdict'], untry: 'any', aside: 'any', stop: 'any',
 };
 
 /** The command for an action. Everything after `--` is a plain argument, whatever it starts with. */
@@ -31,7 +31,7 @@ export function argvFor(action: string, id: string, body: Body, need: Need | nul
       return ['answer', ...(body.redefine === true ? ['--redefine'] : []), ...positive('add-runs', body.addRuns),
         ...positive('add-hours', body.addHours), ...rules(body.rulings), '--', id, said];
     }
-    case 'ship': case 'rollback': case 'stop': case 'try': return [action, '--', id];
+    case 'ship': case 'rollback': case 'stop': case 'try': case 'recheck': return [action, '--', id];
     case 'untry': return ['untry'];
     case 'verdict':
       return body.verdict === 'yes' || body.verdict === 'no' ? ['verdict', '--', id, body.verdict] : bad('yes or no');

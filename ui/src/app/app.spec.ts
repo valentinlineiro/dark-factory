@@ -162,6 +162,7 @@ describe('the sheets', () => {
   const cases = [
     ['approval', { need: 'approval', stopKind: null }, ['Approve and build', 'Send back', 'Set aside']],
     ['answer', { need: 'answer', stopKind: 'question' }, ['Answer', 'Set aside']],
+    ['builds', { need: 'answer', stopKind: 'builds' }, ['Answer', 'Check this build again', 'Set aside']],
     ['ship', { need: 'ship' }, ['Ship', 'Send back', 'Try the build', 'Set aside']],
     ['test-fix', { need: 'test-fix', stopKind: 'faulty-test', diff: '-a\n+b' }, ['Use the fix', 'Build again', 'Set aside']],
     ['stopped-ship', { need: 'stopped-ship', stopKind: 'ship', pushed: 'abc' }, ['Try again', 'Roll back', 'Try the build', 'Set aside']],

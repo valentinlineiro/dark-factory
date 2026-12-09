@@ -303,3 +303,9 @@ test('shouldRefuseEveryOtherEventWhenStopped', () => {
     { type: 'shipFailed', reason: 'x' }, { type: 'rolledBack', reason: 'x' }] as const)
     assert.throws(() => step(stopped, event), InvalidTransition, event.type);
 });
+
+test('shouldCheckTheSameBuildAgainWhenItsFailedChecksAreRechecked', () => {
+  const s = step(failThreeTimes(), { type: 'recheck' });
+  assert.deepEqual([s.phase, s.commit, s.builds, s.results.length, s.escalation], ['verifying', 'c3', 3, 0, null]);
+  assert.throws(() => step(building(), { type: 'recheck' }), InvalidTransition);
+});

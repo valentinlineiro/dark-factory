@@ -460,6 +460,12 @@ function approveFix(deps: Deps, dir: string, state: RunState): void {
   deps.say(`Fix locked. Recheck the same build with: factory run ${state.id}`);
 }
 
+/** Checks the build that is there again, without building. */
+export async function recheck(deps: Deps, dir: string): Promise<void> {
+  apply(dir, loadState(dir), { type: 'recheck' });
+  await drive(deps, dir);
+}
+
 /** The user points at a faulty test the factory did not notice. */
 export async function fixTest(deps: Deps, dir: string, text: string): Promise<void> {
   apply(dir, loadState(dir), { type: 'suspect', fault: text });

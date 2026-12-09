@@ -40,6 +40,7 @@ export type Event =
   | { type: 'fixProposed'; question: string }
   | { type: 'fixRefused'; reason: string }
   | { type: 'fixApproved' }
+  | { type: 'recheck' }
   | { type: 'noTool'; role: Role; reason: string }
   | { type: 'limit'; role: Role; reason: string }
   | { type: 'answered'; text: string; addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'> }
@@ -204,6 +205,11 @@ export function step(state: RunState, event: Event): RunState {
     case 'fixRefused':
       require('fixing');
       return escalate(state, 'definer', 'fix-refused', `No usable fix for the suspected test: ${event.reason}\n\n${state.fault}`);
+    case 'recheck':
+      // The build that is there gets checked again: for a stop the build did not cause.
+      require('escalated');
+      if (state.escalation!.kind !== 'builds' || !state.commit || state.pushed) throw new InvalidTransition('there is no failed build to recheck');
+      return { ...state, phase: 'verifying', results: [], escalation: null };
     case 'fixApproved':
       require('escalated');
       if (state.escalation!.kind !== 'faulty-test') throw new InvalidTransition('no fix is waiting for approval');

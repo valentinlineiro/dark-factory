@@ -15,12 +15,13 @@ import { createServer } from './web/server.ts';
 import { beginner, starter } from './web/start.ts';
 import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
-import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
+import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
 factory approve <run> [--run]
 factory run <run>
 factory answer <run> "<text>" [--add-runs N] [--add-hours H] [--rule ID=pass|fail]... [--redefine]
+factory recheck <run>
 factory fix-test <run> "<what is wrong>"
 factory verdict <run> yes|no
 factory ship <run> [--project <name>]
@@ -59,7 +60,7 @@ async function main(): Promise<void> {
   };
 
   // Every command that changes a run holds it; `new` takes it once the run exists.
-  const holds = ['approve', 'run', 'answer', 'fix-test', 'ship', 'rollback', 'verdict', 'try'].includes(command!);
+  const holds = ['approve', 'run', 'answer', 'fix-test', 'ship', 'rollback', 'verdict', 'try', 'recheck'].includes(command!);
   const release = holds && existsSync(runDir(root, need(first))) ? takeLock(runDir(root, first!)) : () => {};
   try { switch (command) {
     case 'new': await createRun(deps, need(first), need(second), values.project); break;
@@ -81,6 +82,7 @@ async function main(): Promise<void> {
       });
       break;
     }
+    case 'recheck': await recheck(deps, runDir(root, need(first))); break;
     case 'fix-test': await fixTest(deps, runDir(root, need(first)), need(second)); break;
     case 'ship': await shipNow(deps, runDir(root, need(first)), values.project); break;
     case 'stop': await stopRun(deps, runDir(root, need(first))); break; // takes the run itself, after ending whoever has it
