@@ -14,4 +14,6 @@ export interface Sheet extends Row {
   attack: { notes: string; protected: string[]; confidence: number | null } | null;
   shots: { viewport: string; name: string }[]; output: string | null; failed: string | null;
   stoppable: boolean;
+  /** Where this run's build is being served for the user to try, if it is. */
+  trying: string | null;
 }

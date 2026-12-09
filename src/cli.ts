@@ -14,6 +14,7 @@ import { OPTIONS } from './cli-options.ts';
 import { randomBytes } from 'node:crypto';
 import { createServer } from './web/server.ts';
 import { beginner, starter } from './web/start.ts';
+import { tryBuild, untry } from './application/tryit.ts';
 import { answer, approve, createRun, drive, fixTest, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -25,6 +26,8 @@ factory verdict <run> yes|no
 factory ship <run> [--project <name>]
 factory rollback <run>
 factory stop <run>
+factory try <run>
+factory untry
 factory record
 factory ui [--port 4300]`;
 
@@ -56,7 +59,7 @@ async function main(): Promise<void> {
   };
 
   // Every command that changes a run holds it; `new` takes it once the run exists.
-  const holds = ['approve', 'run', 'answer', 'fix-test', 'ship', 'rollback', 'verdict'].includes(command!);
+  const holds = ['approve', 'run', 'answer', 'fix-test', 'ship', 'rollback', 'verdict', 'try'].includes(command!);
   const release = holds && existsSync(runDir(root, need(first))) ? takeLock(runDir(root, first!)) : () => {};
   try { switch (command) {
     case 'new': await createRun(deps, need(first), need(second), values.project); break;
@@ -93,6 +96,8 @@ async function main(): Promise<void> {
       console.log(`The factory's page: http://127.0.0.1:${port}/#k=${token}\nThe link is the key: do not share it. Ctrl-C stops the page, not the runs.`);
       break;
     }
+    case 'try': await tryBuild({ root, run: runContainer, remove: removeContainer, say: deps.say }, runDir(root, need(first))); break;
+    case 'untry': untry({ root, remove: removeContainer }); break;
     case 'record':
       console.table(summary(readRecord(root)));
       console.table(readRuns(root).map(({ state, entries, handShipped }) => {

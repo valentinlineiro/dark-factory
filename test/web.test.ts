@@ -147,6 +147,8 @@ test('shouldStartTheMatchingCommandWhenTheRunIsWaitingForIt', async () => {
     [shipped, 'rollback', {}, ['rollback', '--', 'r1']],
     [shipped, 'verdict', { verdict: 'yes' }, ['verdict', '--', 'r1', 'yes']],
     [{ phase: 'building' }, 'resume', {}, ['run', '--', 'r1']],
+    [escalation('ship'), 'try', {}, ['try', '--', 'r1']],
+    [shipped, 'untry', {}, ['untry']],
   ];
   for (const [state, action, extra, argv] of cases) {
     const s = await acting(state);

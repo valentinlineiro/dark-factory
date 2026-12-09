@@ -41,6 +41,20 @@ describe('the list', () => {
     expect(location.hash).toBe('');
   });
 
+  it('shouldOfferALinkToTheBuildWhenItIsBeingTried', async () => {
+    serve([sheet({ need: 'ship', trying: 'http://127.0.0.1:4200' })]);
+    await open();
+    expect(text()).toContain('Open the build');
+    expect(text()).toContain('Stop trying');
+    expect(text()).not.toContain('Try the build');
+  });
+
+  it('shouldOfferToTryTheBuildWhenAShipDecisionWaits', async () => {
+    serve([sheet({ need: 'ship' })]);
+    await open();
+    expect(text()).toContain('Try the build');
+  });
+
   it('shouldSayNothingIsWaitingWhenNoRunNeedsYou', async () => {
     serve([]);
     await open();
@@ -98,10 +112,10 @@ describe('the sheets', () => {
   const cases = [
     ['approval', { need: 'approval', stopKind: null }, ['Approve and build', 'Send back', 'Set aside']],
     ['answer', { need: 'answer', stopKind: 'question' }, ['Answer', 'Set aside']],
-    ['ship', { need: 'ship' }, ['Ship', 'Send back', 'Set aside']],
+    ['ship', { need: 'ship' }, ['Ship', 'Send back', 'Try the build', 'Set aside']],
     ['test-fix', { need: 'test-fix', stopKind: 'faulty-test', diff: '-a\n+b' }, ['Use the fix', 'Build again', 'Set aside']],
-    ['stopped-ship', { need: 'stopped-ship', stopKind: 'ship', pushed: 'abc' }, ['Try again', 'Roll back', 'Set aside']],
-    ['verdict', { need: 'verdict', phase: 'shipped', pushed: 'abc' }, ['It worked', 'It did not', 'Roll back', 'Set aside']],
+    ['stopped-ship', { need: 'stopped-ship', stopKind: 'ship', pushed: 'abc' }, ['Try again', 'Roll back', 'Try the build', 'Set aside']],
+    ['verdict', { need: 'verdict', phase: 'shipped', pushed: 'abc' }, ['It worked', 'It did not', 'Roll back', 'Try the build', 'Set aside']],
     ['resume', { need: 'resume', phase: 'building' }, ['Resume', 'Set aside']],
   ] as const;
   for (const [need, over, expected] of cases) {
