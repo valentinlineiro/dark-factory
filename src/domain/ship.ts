@@ -65,3 +65,42 @@ export function protectedChanges(changes: Change[], extra: string[]): string[] {
     .filter((c) => c.special || (c.added && c.binary) || patterns.some((p) => p.test(c.path)))
     .map((c) => c.path);
 }
+
+/**
+ * Jobs that hold a secret and also run what the change controls: an install with scripts, a package
+ * script, a file of the repository, a local action. The deploy token is then readable by any shipped change.
+ * A line-by-line reading, not a YAML parser: it errs towards refusing, and it cannot see what a shell
+ * script or a tool's own config would do.
+ */
+export function secretsExposure(workflows: Record<string, string>): string[] {
+  const secret = /\bsecrets\s*\[|\bsecrets:\s*inherit|\bsecrets\.(?!GITHUB_TOKEN\b)\w+/i;
+  const runs: [RegExp, string][] = [
+    [/\b(?:npm|pnpm|yarn)\s+(?:run(?:-script)?|test|t|start|build|exec)\b/, 'a package script'],
+    [/\b(?:npm\s+(?:ci|install|i)|pnpm\s+(?:install|i)|yarn\s+install)\b(?!.*--ignore-scripts)/, 'an install that runs scripts'],
+    [/(?:^|[\s;&|(=])(?:\.{1,2}\/)?[\w.\/-]+\.(?:[cm]?[jt]s|py|sh|bash|rb)\b/, 'a file of the repository'],
+    [/\buses:\s*\.\//, 'an action from the repository'],
+  ];
+  const found: string[] = [];
+  for (const [path, text] of Object.entries(workflows)) {
+    const lines = text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s#.*$/, ''));
+    const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+    if (start < 0) continue;
+    const rest = lines.slice(start + 1);
+    const indent = (l: string) => l.length - l.trimStart().length;
+    const jobIndent = indent(rest.find((l) => l.trim() !== '') ?? '');
+    const jobs: { name: string; body: string[] }[] = [];
+    for (const l of rest) {
+      if (l.trim() === '') continue;
+      if (indent(l) < jobIndent) break;
+      const key = indent(l) === jobIndent ? /^\s*([\w-]+):\s*$/.exec(l) : null;
+      if (key) jobs.push({ name: key[1]!, body: [] }); else jobs.at(-1)?.body.push(l);
+    }
+    for (const { name, body } of jobs) {
+      if (!body.some((l) => secret.test(l))) continue;
+      const code = body.filter((l) => !/^\s*(?:-\s*)?(?:name|if):/.test(l));
+      const what = [...new Set(runs.filter(([re]) => code.some((l) => re.test(l))).map(([, label]) => label))];
+      if (what.length) found.push(`${path}: job "${name}" holds a secret and runs ${what.join(', ')}`);
+    }
+  }
+  return found;
+}

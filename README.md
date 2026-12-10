@@ -91,6 +91,10 @@ acceptance test fails the check, whether or not a criterion names it.
 
 **Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
 installs, tests or builds beside a deploy token lets any shipped change read it.
+The factory reads the repository's workflows before every run that may ship and refuses a job that has a secret and
+also runs a package script, an install without `--ignore-scripts`, a script file of the repository or a local action.
+It reads lines, not a shell, so a script that calls another cannot be seen. To ship anyway, set
+`"acceptSecretsExposure": true` in `ship`.
 
 Needs `gh` signed in, an `origin` on GitHub, and a checkout equal to the remote branch. Your checkout
 is not updated: pull when you want to. After shipping, say `factory verdict <run> yes|no`; no answer

@@ -19,7 +19,7 @@ export interface Project {
   /** The iPad and phone tests run at once. */
   sideBySide?: boolean;
   /** Present: the factory may merge and deploy. url is filled in when a run starts. */
-  ship?: { branch: string; workflow: string; threshold?: number; protected?: string[]; url?: string };
+  ship?: { branch: string; workflow: string; threshold?: number; protected?: string[]; url?: string; acceptSecretsExposure?: boolean };
 }
 export interface VerifyDeps {
   run: RunContainer; remove: (name: string) => void; home: AgentDeps['home']; judgePicks: Pick[];

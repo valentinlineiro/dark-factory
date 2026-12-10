@@ -25,7 +25,7 @@ export interface Deps {
   home: AgentDeps['home']; say: (message: string) => void;
   notify?: (message: string) => void; // when a run stops; fixed words and the run id only
   remote: (dir: string, state: RunState) => Remote;
-  checkShip: (repo: string, branch: string, base: string) => string;
+  checkShip: (repo: string, branch: string, base: string, acceptSecretsExposure?: boolean) => string;
 }
 
 const SHIP_WAIT = { pollMs: 20_000, timeoutMs: 30 * 60_000 };
@@ -406,7 +406,7 @@ export async function createRun(deps: Deps, repo: string, goal: string, name?: s
   let threshold: number | null = null;
   if (settings.ship) {
     threshold = thresholdOf(settings.ship);
-    settings.ship.url = deps.checkShip(source, settings.ship.branch, commit);
+    settings.ship.url = deps.checkShip(source, settings.ship.branch, commit, settings.ship.acceptSecretsExposure);
   }
   if (dirty) deps.say(`Note: ${source} has uncommitted changes. The run builds from ${commit.slice(0, 8)} without them.`);
   const id = `${new Date().toISOString().slice(0, 10)}-${randomBytes(3).toString('hex')}`;
@@ -524,7 +524,7 @@ function shipPreview(deps: Deps, dir: string, state: RunState, name = basename(s
   const { ship }: Project = JSON.parse(readFileSync(file, 'utf8'));
   if (!ship) throw new Error(`${file} has no shipping settings: add "ship", then ship again`);
   const threshold = thresholdOf(ship);
-  ship.url = deps.checkShip(state.repo, ship.branch, state.baseCommit);
+  ship.url = deps.checkShip(state.repo, ship.branch, state.baseCommit, ship.acceptSecretsExposure);
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ ...project(dir), ship }, null, 2));
   deps.say('Note: this run was a preview, so the change was never attacked.');
   apply(dir, state, { type: 'forceShip', threshold });

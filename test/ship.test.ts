@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseAttack, parseConfidence, parseRulings, protectedChanges, PROTECTED, type Change } from '../src/domain/ship.ts';
+import { parseAttack, parseConfidence, parseRulings, protectedChanges, PROTECTED, secretsExposure, type Change } from '../src/domain/ship.ts';
 import { InvalidOutput } from '../src/domain/criteria.ts';
 
 const attackTest = (file = 'a.spec.ts', title = 'later pages follow') => ({ file, title, code: `test('${title}', () => {})` });
@@ -51,4 +51,23 @@ test('shouldProtectNewBinaryFilesAndLinks', () => {
 test('shouldAddTheProjectsOwnProtectedPaths', () => {
   assert.ok(listed('worker/auth.ts', ['worker/**']));
   assert.ok(!listed('src/worker/auth.ts', ['worker/**']));
+});
+
+const workflow = (deploy: string) => `name: d\non: push\njobs:\n  verify:\n    steps:\n      - run: npm test\n  deploy:\n    env:\n      T: \${{ secrets.CLOUDFLARE_API_TOKEN }}\n    steps:\n${deploy}`;
+const exposed = (deploy: string) => secretsExposure({ 'd.yml': workflow(deploy) });
+
+test('shouldAcceptADeployJobThatRunsNoCodeFromTheChange', () => {
+  assert.deepEqual(exposed('      - uses: actions/checkout@v4\n      - run: npm ci --ignore-scripts\n      - run: npx wrangler deploy --config wrangler.jsonc\n'), []);
+});
+
+test('shouldRefuseASecretBesideCodeTheChangeControls', () => {
+  for (const step of ['npm ci', 'npm run build', 'npm test', 'node scripts/make.ts', 'python3 tools/x.py', './deploy.sh', 'yarn build'])
+    assert.equal(exposed(`      - run: ${step}\n`).length, 1, step);
+  assert.equal(exposed('      - uses: ./.github/actions/deploy\n').length, 1);
+});
+
+test('shouldLeaveAJobWithoutASecretAlone', () => {
+  assert.deepEqual(secretsExposure({ 'd.yml': 'jobs:\n  verify:\n    steps:\n      - run: npm test\n  deploy:\n    steps:\n      - run: node a.ts\n' }), []);
+  assert.equal(secretsExposure({ 'd.yml': 'jobs:\n  d:\n    secrets: inherit\n    steps:\n      - run: npm test\n' }).length, 1);
+  assert.deepEqual(secretsExposure({ 'd.yml': 'jobs:\n  d:\n    env:\n      T: ${{ secrets.GITHUB_TOKEN }}\n    steps:\n      - run: npm test\n' }), []);
 });

@@ -1,6 +1,7 @@
 // The only code that publishes. It runs on the host with the user's own git and gh logins,
 // from the host-owned repository: no agent and no container ever has either.
 import { execFileSync } from 'node:child_process';
+import { secretsExposure } from '../domain/ship.ts';
 
 export type Deploy = 'pending' | 'success' | 'failure' | 'unknown';
 export interface Remote {
@@ -19,14 +20,22 @@ const run = (file: string, args: string[], cwd?: string) => execFileSync(file, a
   { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
 
 /** What must hold before a run that may ship: returns where it would push. */
-export function checkShip(repo: string, branch: string, base: string): string {
+export function checkShip(repo: string, branch: string, base: string, acceptSecretsExposure = false): string {
   try { run('gh', ['auth', 'status']); } catch { throw new Error('gh is not signed in: run `gh auth login`'); }
   const url = run('git', ['remote', 'get-url', 'origin'], repo);
   if (!/github\.com[:/]/.test(url)) throw new Error(`${repo}: origin is not on GitHub`);
   if (run('git', ['ls-remote', url, `refs/heads/${branch}`]).split('\t')[0] !== base)
     throw new Error(`${repo}: HEAD is not what origin's ${branch} has. Pull or push first.`);
+  const exposed = acceptSecretsExposure ? [] : secretsExposure(workflows(repo, base));
+  if (exposed.length) throw new Error(`${repo}: a deploy secret is beside code the change controls:\n${exposed.join('\n')}\n` +
+    'Move the deploy into a job that runs none of it, or set ship.acceptSecretsExposure to true in the project file.');
   return url;
 }
+
+/** The workflows as the commit has them: what would run if it were pushed. */
+const workflows = (repo: string, commit: string): Record<string, string> => Object.fromEntries(
+  run('git', ['ls-tree', '-r', '--name-only', commit, '.github/workflows'], repo).split('\n')
+    .filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, run('git', ['show', `${commit}:${f}`], repo)]));
 
 export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh', job = 'deploy'): Remote {
   const git = (...args: string[]) => run('git', args, hostGit);
