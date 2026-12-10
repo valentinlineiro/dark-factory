@@ -37,10 +37,12 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      # The image copies the agent CLIs from the machine that builds it; the smoke tests never run one.
-      - name: Build the image with stand-in agent CLIs
+      # The way a newcomer's `factory init` builds it: nothing copied in, so claude and opencode are installed in the image.
+      - name: Build the image
         run: |
           mkdir -p image/bin
-          for tool in claude agy opencode; do printf '#!/bin/sh\nexit 1\n' > "image/bin/$tool"; chmod +x "image/bin/$tool"; done
           docker build -t dark-factory:latest image
+      - name: The installed agent CLIs start, and opencode has the flags the factory uses
+        run: |
+          docker run --rm -e HOME=/tmp/h dark-factory:latest sh -c 'claude --version && opencode --version && opencode run --help | grep -q standalone'
       - run: npm run smoke

@@ -1,0 +1,49 @@
+// First-time setup for someone who just cloned the factory: check the machine, make the data home with starter
+// settings, build the image. Safe to run again: it never overwrites settings.
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+export interface InitDeps {
+  node: string;                          // process.versions.node
+  docker: (args: string[]) => string;    // throws when the command fails
+  git: () => boolean;
+  hasImage: () => boolean;
+  /** Builds dark-factory:latest. fromHost: copy the CLIs installed on this machine instead of installing them in the image. */
+  build: (fromHost: boolean) => void;
+  say: (message: string) => void;
+}
+export interface InitOptions { code: string; home: string; login?: boolean; rebuild?: boolean }
+
+/** What is wrong with the machine, in words: empty when it can run the factory. */
+export function problems(deps: Pick<InitDeps, 'node' | 'docker' | 'git'>): string[] {
+  const found: string[] = [];
+  if (Number(deps.node.split('.')[0]) < 24) found.push(`Node 24 or newer is needed, this is ${deps.node}`);
+  try { deps.docker(['version', '--format', '{{.Server.Version}}']); }
+  catch { found.push('Docker is not installed or not running (the factory runs every agent and every check in a container)'); }
+  if (!deps.git()) found.push('git is not installed');
+  return found;
+}
+
+export function init(deps: InitDeps, { code, home, login = false, rebuild = false }: InitOptions): { ok: boolean } {
+  const wrong = problems(deps);
+  if (wrong.length) {
+    for (const w of wrong) deps.say(`! ${w}`);
+    return { ok: false };
+  }
+  for (const d of ['projects', 'settings']) mkdirSync(join(home, d), { recursive: true, mode: 0o700 });
+  const settings = join(home, 'settings/tools.json');
+  if (existsSync(settings)) deps.say(`Kept your settings: ${settings}`);
+  else {
+    copyFileSync(join(code, 'settings', login ? 'tools.json' : 'tools.keys.json'), settings);
+    deps.say(`Wrote ${settings} (${login ? 'account logins' : 'API keys'})`);
+  }
+  if (deps.hasImage() && !rebuild) deps.say('The image is already built (--rebuild to build it again).');
+  else {
+    deps.say(login ? 'Building the image with the agent CLIs installed on this machine…' : 'Building the image (installs the agent CLIs inside it)…');
+    deps.build(login);
+  }
+  deps.say(login
+    ? `\nNext:\n  scripts/login.sh claude   (and agy, opencode, as your settings use them)\n  src/cli.ts doctor\n  src/cli.ts ui`
+    : `\nNext:\n  export ANTHROPIC_API_KEY=…   and the key of the builder's provider (see README: API keys), or put them in ${join(home, 'keys.env')}\n  src/cli.ts doctor\n  add ${join(home, 'projects/<name>.json')} for each repository (see projects/piano-coach.json), then: src/cli.ts ui`);
+  return { ok: true };
+}

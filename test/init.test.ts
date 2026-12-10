@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { init, problems, type InitDeps } from '../src/application/init.ts';
+
+/** A checkout holding the two settings files, and a home that does not exist yet. */
+function world(over: Partial<InitDeps> = {}) {
+  const code = mkdtempSync(join(tmpdir(), 'df-code-')), home = join(mkdtempSync(join(tmpdir(), 'df-uhome-')), 'df');
+  mkdirSync(join(code, 'settings'));
+  writeFileSync(join(code, 'settings/tools.json'), '{"which":"login"}');
+  writeFileSync(join(code, 'settings/tools.keys.json'), '{"which":"keys"}');
+  const said: string[] = [], built: boolean[] = [];
+  const deps: InitDeps = { node: '24.1.0', docker: () => '27.0', git: () => true, hasImage: () => false,
+    build: (fromHost) => { built.push(fromHost); }, say: (m) => said.push(m), ...over };
+  return { code, home, said, built, deps, run: (o: object = {}) => init(deps, { code, home, ...o }) };
+}
+
+test('shouldListEveryProblemWithTheMachineAndChangeNothingWhenThereIsOne', () => {
+  const w = world({ node: '22.5.0', docker: () => { throw new Error('no daemon'); }, git: () => false });
+  assert.equal(w.run().ok, false);
+  assert.equal(w.said.length, 3);
+  assert.match(w.said.join('\n'), /Node 24[\s\S]*Docker[\s\S]*git/);
+  assert.equal(existsSync(w.home), false);
+  assert.deepEqual(w.built, []);
+  assert.deepEqual(problems(world().deps), []);
+});
+
+test('shouldMakeTheHomeWithKeySettingsAndBuildTheImageWhereTheCLIsAreInstalledInIt', () => {
+  const w = world();
+  assert.equal(w.run().ok, true);
+  assert.equal(readFileSync(join(w.home, 'settings/tools.json'), 'utf8'), '{"which":"keys"}');
+  assert.ok(existsSync(join(w.home, 'projects')));
+  assert.deepEqual(w.built, [false]);
+  assert.match(w.said.join('\n'), /ANTHROPIC_API_KEY[\s\S]*doctor/);
+});
+
+test('shouldUseTheLoginSettingsAndTheHostsCLIsWhenAskedForLogin', () => {
+  const w = world();
+  w.run({ login: true });
+  assert.equal(readFileSync(join(w.home, 'settings/tools.json'), 'utf8'), '{"which":"login"}');
+  assert.deepEqual(w.built, [true]);
+  assert.match(w.said.join('\n'), /login\.sh/);
+});
+
+test('shouldKeepSettingsAndSkipABuiltImageWhenRunAgainUnlessToldToRebuild', () => {
+  const w = world({ hasImage: () => true });
+  w.run();
+  writeFileSync(join(w.home, 'settings/tools.json'), '{"mine":true}');
+  w.said.length = 0;
+  w.run();
+  assert.equal(readFileSync(join(w.home, 'settings/tools.json'), 'utf8'), '{"mine":true}');
+  assert.deepEqual(w.built, []);
+  assert.match(w.said.join('\n'), /Kept your settings[\s\S]*already built/);
+  w.run({ rebuild: true });
+  assert.deepEqual(w.built, [false]);
+});

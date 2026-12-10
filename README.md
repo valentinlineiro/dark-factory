@@ -42,6 +42,19 @@ start from `settings/tools.keys.json`: copy it to `<home>/settings/tools.json`. 
   its egress hosts (`api.anthropic.com`, `generativelanguage.googleapis.com`, `api.openai.com`) were checked only
   with invalid keys: each provider answered through the proxy and refused the key.
 
+## Quick start
+
+You need Node 24, Docker, git, and an API key from Anthropic and from one more provider (see "API keys" above).
+
+    src/cli.ts init                 # checks the machine, makes ~/.dark-factory with starter settings, builds the image
+    export ANTHROPIC_API_KEY=…      # and OPENAI_API_KEY or GEMINI_API_KEY for the builder, or put them in ~/.dark-factory/keys.env
+    src/cli.ts doctor               # every tool and model must answer
+    src/cli.ts ui                   # then add a project file for your repository (below) and start a run
+
+`init` is safe to run again: it keeps your settings and skips an image that is already built (`--rebuild` builds it again).
+The image installs Claude Code and OpenCode itself, at the versions the factory was checked with. `init --login` is the
+other way: your own account logins and the CLIs installed on this machine, as in Setup below.
+
 ## Setup
 
     scripts/build-image.sh          # again after an agent CLI updates

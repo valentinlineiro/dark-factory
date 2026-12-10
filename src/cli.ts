@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { homedir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, type RunContainer } from './adapters/docker.ts';
@@ -19,6 +20,7 @@ import { createServer } from './web/server.ts';
 import { beginner, starter } from './web/start.ts';
 import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
+import { init } from './application/init.ts';
 import { doctor, stamp, staleness, type Stamp } from './application/doctor.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
@@ -36,6 +38,7 @@ factory try <run>
 factory untry
 factory record
 factory doctor
+factory init [--login] [--rebuild]
 factory home
 factory migrate
 factory prune [--days 14] [--dry-run]
@@ -52,6 +55,21 @@ async function main(): Promise<void> {
   const code = resolve(new URL('..', import.meta.url).pathname);
   const root = factoryHome(code); // the data: runs, records, logins, projects, settings
   if (command === 'home') return void console.log(root);
+  if (command === 'init') {
+    const to = process.env.FACTORY_HOME ? resolve(process.env.FACTORY_HOME) : join(homedir(), '.dark-factory');
+    const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const { ok } = init({
+      node: process.versions.node, docker: (a) => sh('docker', a), git: () => { try { sh('git', ['--version']); return true; } catch { return false; } },
+      hasImage: () => { try { sh('docker', ['image', 'inspect', 'dark-factory:latest']); return true; } catch { return false; } },
+      build: (fromHost) => {
+        mkdirSync(join(code, 'image/bin'), { recursive: true }); // the Dockerfile copies it, empty or not
+        if (fromHost) execFileSync('bash', [join(code, 'scripts/build-image.sh')], { stdio: 'inherit' });
+        else execFileSync('docker', ['build', '-t', 'dark-factory:latest', join(code, 'image')], { stdio: 'inherit' });
+      },
+      say: (m) => console.log(m),
+    }, { code, home: to, login: values.login, rebuild: values.rebuild });
+    return void (process.exitCode = ok ? 0 : 1);
+  }
   if (command === 'migrate') {
     const to = process.env.FACTORY_HOME ? resolve(process.env.FACTORY_HOME) : join(homedir(), '.dark-factory');
     const moved = migrate(code, to);
