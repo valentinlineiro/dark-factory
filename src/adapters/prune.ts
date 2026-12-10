@@ -1,6 +1,6 @@
 // Frees disk from finished runs: the checkouts and installs a run leaves behind. What the page and
 // the record read (state, log, criteria, screenshots) and what a rollback needs (host.git) stay.
-import { lstatSync, readdirSync, rmSync } from 'node:fs';
+import { lstatSync, readdirSync, rmSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import { holder } from './lock.ts';
 import { loadState } from './store.ts';
@@ -39,3 +39,19 @@ export function prune(root: string, { days, dry = false, now = Date.now() }: { d
   });
 }
 
+
+/** Gigabytes free where the runs live. */
+export const freeGb = (root: string): number => { const { bavail, bsize } = statfsSync(root); return Math.floor(bavail * bsize / 1e9); };
+
+/**
+ * Makes sure `needGb` are free, pruning finished runs older than `days` once if they are not.
+ * Throws when that is not enough. Returns what it pruned.
+ */
+export function ensureRoom(root: string, needGb: number, { days = 14, free = freeGb }: { days?: number; free?: (root: string) => number } = {}): Pruned[] {
+  if (free(root) >= needGb) return [];
+  const pruned = prune(root, { days });
+  const now = free(root);
+  if (now < needGb)
+    throw new Error(`only ${now} GB free, and a run needs ${needGb}: "factory prune --days 1" frees more, or lower limits.minFreeGb`);
+  return pruned;
+}

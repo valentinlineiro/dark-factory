@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, type RunContainer } from './adapters/docker.ts';
-import { prune } from './adapters/prune.ts';
+import { ensureRoom, prune } from './adapters/prune.ts';
 import { prepareHome } from './adapters/tools.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
@@ -68,8 +68,8 @@ async function main(): Promise<void> {
 
   // Commands that start containers need room on the disk the runs live on.
   if (['new', 'run', 'approve', 'answer', 'recheck', 'fix-test'].includes(command!)) {
-    const { bavail, bsize } = statfsSync(root), free = Math.floor(bavail * bsize / 1e9), need = settings.limits.minFreeGb ?? 20;
-    if (free < need) throw new Error(`only ${free} GB free, and a run needs ${need}: free some with "factory prune", or lower limits.minFreeGb`);
+    const freed = ensureRoom(root, settings.limits.minFreeGb ?? 20);
+    if (freed.length) console.log(`Low on disk: pruned ${freed.length} finished runs older than 14 days.`);
   }
 
   // A warning, not a stop: a withdrawn model only matters once the chain is down to its last tool.

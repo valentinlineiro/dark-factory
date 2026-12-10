@@ -45,3 +45,20 @@ test('shouldOnlyReportWhenDry', () => {
   assert.equal(prune(root, { days: 14, dry: true }).length, 1);
   assert.ok(existsSync(join(dir, 'work')));
 });
+
+import { ensureRoom } from '../src/adapters/prune.ts';
+
+test('shouldPruneFinishedRunsWhenTheDiskIsLowAndStopWhenThatFreesEnough', () => {
+  const root = mkdtempSync(join(tmpdir(), 'df-prune-'));
+  const dir = run(root, 'old', 'shipped', 30);
+  assert.equal(ensureRoom(root, 20, { free: () => 50 }).length, 0);
+  assert.ok(existsSync(join(dir, 'work')), 'enough room: nothing pruned');
+  const disk = () => existsSync(join(dir, 'work')) ? 5 : 40; // freed once the checkout is gone
+  assert.deepEqual(ensureRoom(root, 20, { free: disk }).map((p) => p.run), ['old']);
+});
+
+test('shouldRefuseWhenPruningDoesNotFreeEnough', () => {
+  const root = mkdtempSync(join(tmpdir(), 'df-prune-'));
+  run(root, 'recent', 'shipped', 1);
+  assert.throws(() => ensureRoom(root, 20, { free: () => 5 }), /only 5 GB free.*prune --days 1/);
+});

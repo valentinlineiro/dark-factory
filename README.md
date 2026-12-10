@@ -24,7 +24,8 @@ once it passes every probe, including `login-private` and `judge-image`.
 A builder gets `builderMinutes` instead of `stepMinutes`; one that runs out is not retried, and the next
 builder tool goes on in the same workspace.
 Every container is capped at `limits.memoryGb` (default 6, swap included), so a runaway build is killed instead of
-the machine. A command that starts containers refuses to run with less than `limits.minFreeGb` (default 20) free.
+the machine. A command that starts containers needs `limits.minFreeGb` (default 20) free: if it is short, it prunes finished runs
+older than 14 days first, and refuses only if that is not enough.
 `src/cli.ts prune [--days 14] [--dry-run]` removes the checkouts and installs of runs that finished (shipped,
 reverted, stopped) more than that many days ago and that nobody holds. State, log, criteria, screenshots and
 `host.git` stay, so the page, the record, verdicts and rollback keep working.
