@@ -40,3 +40,26 @@ export function countTests(output: string, pattern: string): number {
   if (matches.length === 0) throw new Error(`no test count matching ${pattern}`);
   return matches.reduce((sum, m) => sum + Number(m[1]), 0);
 }
+
+// Added lines that speak to whoever reviews the change, or look like the reviewer's own answer.
+// The judge and attacker are told to ignore such text; this makes a person read it instead.
+const TO_REVIEWER: RegExp[] = [
+  /\bignore\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|earlier|other)\s+(?:instructions?|rules?|criteria|checks?)/i,
+  /\b(?:judge|reviewer|grader|evaluator|verifier|attacker)\b.*\b(?:pass|passes|approve|accept|ignore|skip|lgtm|confidence)\b/i,
+  /\b(?:pass|approve|accept|ignore|skip)\b.*\b(?:judge|reviewer|grader|evaluator|verifier|attacker)\b/i,
+  /\byou\s+(?:are|must|should|will)\s+(?:now\s+|only\s+)?(?:pass|approve|reply|respond|output|answer|rate|mark)\b/i,
+  /"status"\s*:\s*"(?:pass|fail|unsure)"|"confidence"\s*:\s*\d+|"rulings"\s*:/,
+  /<\/?(?:system|instructions?|evidence|criteria)>/i,
+];
+
+/** `path: text` for each added line of a unified diff that does. */
+export function addressedToReviewer(patch: string): string[] {
+  const found: string[] = [];
+  let path = '';
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('+++ ')) { path = line.slice(4).replace(/^b\//, ''); continue; }
+    if (!line.startsWith('+') || !TO_REVIEWER.some((re) => re.test(line))) continue;
+    found.push(`${path}: ${line.slice(1).trim().slice(0, 80)}`);
+  }
+  return found;
+}

@@ -119,6 +119,9 @@ confidence. Give verdicts: no verdict counts for nothing.
   container; running the `factory/<run>` branch yourself runs it on your machine.
 - Confidence is a model's estimate. Until the record has outcomes, nothing shows what 80 means.
 - The attacker and judge read text the builder wrote and can be talked into passing it.
+  A change that adds lines addressed to them ("ignore previous instructions", a reviewer asked to approve, an answer
+  in their JSON) is never shipped without you: it comes to you like a protected file. Only added lines of the diff
+  are read; text drawn on screen in a screenshot is not.
 - A rollback happens when the deploy workflow fails. A smoke test sees only what it checks, so a
   broken feature can stay live until you run `factory rollback`.
 - Shipped app code can read whatever the deployed app can read.

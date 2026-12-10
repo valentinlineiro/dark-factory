@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { changes, cloneAt, diff } from '../adapters/git.ts';
 import { hashTree } from '../adapters/store.ts';
 import { parseCriteria } from '../domain/criteria.ts';
+import { addressedToReviewer } from '../domain/guard.ts';
 import type { Event, RunState } from '../domain/run.ts';
 import { parseAttack, parseConfidence, parseRulings, protectedChanges, type AttackTest, type Ruling } from '../domain/ship.ts';
 import { runRole, type Attempt, type Pick } from './agent.ts';
@@ -64,6 +65,8 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
   const guarded = [...new Set([
     ...protectedChanges(changed, extraProtected),
     ...changed.map((c) => c.path).filter((path) => isConfig(path, project)),
+    // Text written for the judge or the attacker: not for them to rule on, so a person reads it.
+    ...addressedToReviewer(diff(bare, state.baseCommit, state.commit!)).map((l) => `text for the reviewer, ${l}`),
   ])];
   const attempts: Attempt[] = [];
   const done = (over: Partial<Attacked>): AttackOutcome => ({
