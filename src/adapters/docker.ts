@@ -5,6 +5,8 @@ export interface Mount { host: string; path: string; readOnly: boolean }
 export interface ContainerRequest {
   name: string; argv: string[]; mounts: Mount[]; workdir: string; timeoutMs: number; env?: Record<string, string>;
   detach?: boolean; network?: string; cpus?: number; ports?: string[];
+  /** Memory cap such as '6g', swap included: a runaway build is killed, not the machine. */
+  memory?: string;
 }
 export interface ContainerResult { code: number; stdout: string; stderr: string; ms: number; timedOut: boolean }
 export type RunContainer = (req: ContainerRequest) => Promise<ContainerResult>;
@@ -16,6 +18,7 @@ export function dockerArgs(req: ContainerRequest): string[] {
   return [
     'run', '--rm', '--init', ...(req.detach ? ['-d'] : []), ...(req.network ? ['--network', req.network] : []), ...(req.ports ?? []).flatMap((p) => ['-p', p]), '--name', req.name,
     ...(req.cpus ? [`--cpuset-cpus=0-${req.cpus - 1}`] : []), // what a runner sees, so its workers match
+    ...(req.memory ? ['--memory', req.memory, '--memory-swap', req.memory] : []),
     '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=2048',
     ...req.mounts.flatMap((m) => ['-v', `${m.host}:${m.path}${m.readOnly ? ':ro' : ''}`]),
     ...Object.entries(req.env ?? {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]),

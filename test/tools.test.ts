@@ -161,3 +161,10 @@ elif [ "$1" = rm ]; then printf whole > "$(cat "${root}/home")/.claude/.credenti
   await ended;
   assert.equal(readFileSync(join(root, 'logins/claude/.claude/.credentials.json'), 'utf8'), 'whole');
 });
+
+test('shouldCapMemoryAndSwapTogetherWhenARequestAsksForIt', () => {
+  const base = { name: 'n', argv: ['x'], mounts: [], workdir: '/w', timeoutMs: 1 };
+  const args = dockerArgs({ ...base, memory: '6g' }).join(' ');
+  assert.match(args, /--memory 6g --memory-swap 6g/);
+  assert.doesNotMatch(dockerArgs(base).join(' '), /--memory/);
+});

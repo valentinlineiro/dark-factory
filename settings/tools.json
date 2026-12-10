@@ -5,7 +5,9 @@
     "hours": 4,
     "stepMinutes": 45,
     "builderMinutes": 10,
-    "shipAgentRuns": 20
+    "shipAgentRuns": 20,
+    "memoryGb": 6,
+    "minFreeGb": 20
   },
   "roles": {
     "definer": [

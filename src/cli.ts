@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statfsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { AGENT_NETWORK, ensureEgress, runContainer, removeContainer } from './adapters/docker.ts';
+import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, type RunContainer } from './adapters/docker.ts';
+import { prune } from './adapters/prune.ts';
 import { prepareHome } from './adapters/tools.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
@@ -32,6 +33,7 @@ factory try <run>
 factory untry
 factory record
 factory doctor
+factory prune [--days 14] [--dry-run]
 factory ui [--port 4300]`;
 
 class Usage extends Error {}
@@ -44,6 +46,8 @@ async function main(): Promise<void> {
   const [command, first, second] = positionals;
   const root = resolve(new URL('..', import.meta.url).pathname);
   const settings = JSON.parse(readFileSync(join(root, 'settings/tools.json'), 'utf8'));
+  // Every container gets a memory cap, so a runaway build is killed instead of the machine.
+  const runContainer: RunContainer = (req) => unlimited({ memory: `${settings.limits.memoryGb ?? 6}g`, ...req });
   const deps: Deps = {
     root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(root, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool),
     say: (message) => console.log(printable(message)),
@@ -61,6 +65,12 @@ async function main(): Promise<void> {
     if (!(Number(value) > 0)) throw new Usage(`not a positive number: ${value}`);
     return Number(value);
   };
+
+  // Commands that start containers need room on the disk the runs live on.
+  if (['new', 'run', 'approve', 'answer', 'recheck', 'fix-test'].includes(command!)) {
+    const { bavail, bsize } = statfsSync(root), free = Math.floor(bavail * bsize / 1e9), need = settings.limits.minFreeGb ?? 20;
+    if (free < need) throw new Error(`only ${free} GB free, and a run needs ${need}: free some with "factory prune", or lower limits.minFreeGb`);
+  }
 
   // Every command that changes a run holds it; `new` takes it once the run exists.
   const holds = ['approve', 'run', 'answer', 'fix-test', 'ship', 'rollback', 'verdict', 'try', 'recheck'].includes(command!);
@@ -106,6 +116,13 @@ async function main(): Promise<void> {
       for (const p of probes) console.log(`${p.ok ? 'ok  ' : 'FAIL'} ${p.role.padEnd(8)} ${p.pick.tool} ${p.pick.model}${p.ok ? ` (${Math.round(p.ms / 1000)}s)` : `: ${p.reason}`}`);
       for (const problem of problems) console.log(`! ${problem}`);
       if (problems.some((p) => p.includes('no tool works'))) process.exitCode = 1;
+      break;
+    }
+    case 'prune': {
+      const days = number(values.days) ?? 14, gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
+      const done = prune(root, { days, dry: values['dry-run'] });
+      for (const p of done) console.log(`${p.run}  ${gb(p.bytes)}`);
+      console.log(`${values['dry-run'] ? 'Would free' : 'Freed'} ${gb(done.reduce((n, p) => n + p.bytes, 0))} from ${done.length} finished runs older than ${days} days.`);
       break;
     }
     case 'try': await tryBuild({ root, run: runContainer, remove: removeContainer, say: deps.say }, runDir(root, need(first))); break;
