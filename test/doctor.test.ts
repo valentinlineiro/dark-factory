@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { doctor } from '../src/application/doctor.ts';
+import { doctor, stamp, staleness } from '../src/application/doctor.ts';
 import type { ContainerRequest, ContainerResult } from '../src/adapters/docker.ts';
 import type { Pick } from '../src/application/agent.ts';
 
@@ -37,4 +37,20 @@ test('shouldAskOnceWhenTheSameModelServesRolesWithTheSameAccess', async () => {
   await doctor(f.deps, roles([pick('good', 'agy')], [pick('good')]));
   // definer(write) and builder(write) differ by tool; judge and attacker (read) share claude/good
   assert.equal(f.asked.filter((a) => a.endsWith('good')).length, 3);
+});
+
+const tools = { definer: [], builder: [], judge: [], attacker: [] } as never;
+const stamped = (over: object = {}, now = Date.parse('2026-12-10')) =>
+  ({ ...stamp(tools, { probes: [], problems: [] }, now), ...over });
+
+test('shouldStaySilentWhenTheLastDoctorWasRecentCleanAndForTheSameTools', () => {
+  assert.equal(staleness(stamped(), tools, Date.parse('2026-12-12')), null);
+});
+
+test('shouldWarnWhenDoctorNeverRanWasOldFoundProblemsOrSawOtherTools', () => {
+  const day = Date.parse('2026-12-10');
+  assert.match(staleness(null, tools, day)!, /not checked yet/);
+  assert.match(staleness(stamped(), tools, Date.parse('2026-12-20'))!, /last ran on 2026-12-10/);
+  assert.match(staleness(stamped({ problems: ['builder: one tool left, no fallback'] }), tools, day)!, /one tool left/);
+  assert.match(staleness(stamped({ roles: '{}' }), tools, day)!, /changed since/);
 });

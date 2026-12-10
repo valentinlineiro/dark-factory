@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { existsSync, readFileSync, statfsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, type RunContainer } from './adapters/docker.ts';
 import { prune } from './adapters/prune.ts';
@@ -16,7 +16,7 @@ import { createServer } from './web/server.ts';
 import { beginner, starter } from './web/start.ts';
 import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
-import { doctor } from './application/doctor.ts';
+import { doctor, stamp, staleness, type Stamp } from './application/doctor.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -72,6 +72,15 @@ async function main(): Promise<void> {
     if (free < need) throw new Error(`only ${free} GB free, and a run needs ${need}: free some with "factory prune", or lower limits.minFreeGb`);
   }
 
+  // A warning, not a stop: a withdrawn model only matters once the chain is down to its last tool.
+  const doctorFile = join(root, 'records/doctor.json');
+  if (['new', 'run', 'approve', 'answer', 'recheck', 'fix-test'].includes(command!)) {
+    let last: Stamp | null = null;
+    try { last = JSON.parse(readFileSync(doctorFile, 'utf8')); } catch { /* never run */ }
+    const warning = staleness(last, settings.roles);
+    if (warning) console.log(`Warning: ${warning}`);
+  }
+
   // Every command that changes a run holds it; `new` takes it once the run exists.
   const holds = ['approve', 'run', 'answer', 'fix-test', 'ship', 'rollback', 'verdict', 'try', 'recheck'].includes(command!);
   const release = holds && existsSync(runDir(root, need(first))) ? takeLock(runDir(root, first!)) : () => {};
@@ -115,6 +124,8 @@ async function main(): Promise<void> {
       const { probes, problems } = await doctor(deps, deps.settings.roles);
       for (const p of probes) console.log(`${p.ok ? 'ok  ' : 'FAIL'} ${p.role.padEnd(8)} ${p.pick.tool} ${p.pick.model}${p.ok ? ` (${Math.round(p.ms / 1000)}s)` : `: ${p.reason}`}`);
       for (const problem of problems) console.log(`! ${problem}`);
+      mkdirSync(join(root, 'records'), { recursive: true });
+      writeFileSync(doctorFile, JSON.stringify(stamp(deps.settings.roles, { probes, problems })));
       if (problems.some((p) => p.includes('no tool works'))) process.exitCode = 1;
       break;
     }

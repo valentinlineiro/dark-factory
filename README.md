@@ -17,7 +17,9 @@ Design: `docs/superpowers/specs/`. Tool facts and subscription terms: `docs/prob
 
 Which tool and model each role uses, and the limits: `settings/tools.json`. Run `doctor` after editing it, after an agent CLI
 updates, and before leaving a run unattended: free and preview models are withdrawn or run out of quota without notice.
-It names each one that fails, and warns when a role is down to one working tool (exit 1 when a role has none). Only list a tool as judge
+It names each one that fails, and warns when a role is down to one working tool (exit 1 when a role has none).
+It saves its result in `records/doctor.json`, and `new`, `run`, `approve`, `answer`, `recheck` and `fix-test` print a warning
+(they do not stop) when that result is missing, a week old, found problems, or was for different tools. Only list a tool as judge
 once it passes every probe, including `login-private` and `judge-image`.
 A builder gets `builderMinutes` instead of `stepMinutes`; one that runs out is not retried, and the next
 builder tool goes on in the same workspace.
