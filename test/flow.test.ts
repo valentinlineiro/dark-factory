@@ -263,6 +263,16 @@ test('shouldTellTheDefinerTheProjectIsAnApiOnlyWhenItIs', async () => {
   assert.doesNotMatch(prompts(setup(), 'definer')[0] ?? '', /an API, not a web app/);
 });
 
+test('shouldTellTheRehearsalJudgeNotToExpectScreenshotsOfAnApi', async () => {
+  const asked = async (over: Parameters<typeof setup>[0]) => {
+    const s = setup(over);
+    await create(s);
+    return prompts(s, 'judge').join('\n');
+  };
+  assert.match(await asked({ kind: 'api' }), /Do not report\na missing screenshot|Do not report a missing screenshot/);
+  assert.doesNotMatch(await asked({}), /Do not report\na missing screenshot|Do not report a missing screenshot/);
+});
+
 const prompts = (s: ReturnType<typeof setup>, role: string) =>
   s.calls.filter((c) => c.name.endsWith(`-${role}`)).map((c) => c.argv.join(' '));
 

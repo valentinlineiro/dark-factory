@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { parseDefects, type Criterion } from '../domain/criteria.ts';
 import { limitReached, type RunState } from '../domain/run.ts';
 import { runRole, type Attempt } from './agent.ts';
-import { noLinks, statusesOf, viewportsOf, withApp, type Project, type VerifyDeps } from './verify.ts';
+import { kindNote, noLinks, statusesOf, viewportsOf, withApp, type Project, type VerifyDeps } from './verify.ts';
 
 export interface Rehearsal { summary: string; defects: string[]; attempts: Attempt[] }
 
@@ -46,7 +46,7 @@ export async function rehearse(deps: VerifyDeps, dir: string, state: RunState, p
     ? readdirSync(join(view, 'shots', v)).map((name) => `/view/shots/${v}/${name}`) : []);
   const reviewed = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: deps.judgePicks }, {
     runId: state.id, role: 'judge', workdir: '/view', mounts: [{ host: view, path: '/view', readOnly: true }], images,
-    prompt: [readFileSync(join(factory, 'prompts/rehearsal.md'), 'utf8'), `Goal: ${state.goal}`, summary,
+    prompt: [readFileSync(join(factory, 'prompts/rehearsal.md'), 'utf8'), ...kindNote(project, 'api-review.md'), `Goal: ${state.goal}`, summary,
       `Screenshots:\n${images.join('\n') || 'none'}`].join('\n\n'),
     timeoutMs: deps.stepTimeoutMs ?? 1_800_000, maxAttempts: state.maxAgentRuns - state.agentRuns, parse: parseDefects,
   });

@@ -8,7 +8,7 @@ import { hashTree, readOutput } from '../adapters/store.ts';
 import { bugError, parseCriteria, parseSuspects, type Criterion, type Suspect } from '../domain/criteria.ts';
 import type { RunState } from '../domain/run.ts';
 import { runRole, type Attempt } from './agent.ts';
-import { failures, noLinks, viewportsOf, withApp, type Project, type VerifyDeps } from './verify.ts';
+import { failures, kindNote, noLinks, viewportsOf, withApp, type Project, type VerifyDeps } from './verify.ts';
 
 const factory = new URL('../../', import.meta.url).pathname;
 const fresh = (path: string) => { rmSync(path, { recursive: true, force: true }); mkdirSync(path, { recursive: true }); return path; };
@@ -40,7 +40,7 @@ export async function suspect(deps: VerifyDeps, dir: string, state: RunState, ti
   const judged = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: deps.judgePicks }, {
     runId: state.id, role: 'judge', workdir: '/view', mounts: [{ host: view, path: '/view', readOnly: true }],
     images: [...images, ...today],
-    prompt: [readFileSync(join(factory, 'prompts/suspect.md'), 'utf8'), `Goal: ${state.goal}`,
+    prompt: [readFileSync(join(factory, 'prompts/suspect.md'), 'utf8'), ...kindNote(project, 'api-review.md'), `Goal: ${state.goal}`,
       `Tests that failed two builds in a row:\n${JSON.stringify(titles, null, 2)}`,
       `Screenshots:\n${images.join('\n') || 'none'}`,
       ...(today.length ? [`Screenshots of today's code, before any build:\n${today.join('\n')}`] : [])].join('\n\n'),

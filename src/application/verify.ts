@@ -37,8 +37,8 @@ export type VerifyOutcome =
 const factory = new URL('../../', import.meta.url).pathname;
 export const viewportsOf = (project: Project) => project.viewports ?? (project.kind === 'api' ? ['api'] : ['ipad', 'phone']);
 /** Extra instructions for the roles that write tests, when the project is not a web app. */
-export const kindNote = (project: Project) =>
-  project.kind === 'api' ? [readFileSync(join(factory, 'prompts/api.md'), 'utf8')] : [];
+export const kindNote = (project: Project, file = 'api.md') =>
+  project.kind === 'api' ? [readFileSync(join(factory, 'prompts', file), 'utf8')] : [];
 /** Files the project says its checks depend on. */
 export const isConfig = (path: string, project: Project) => project.configFiles.some((pattern) =>
   new RegExp(`(^|/)${pattern.replaceAll('.', '\\.').replaceAll('*', '[^/]*')}$`).test(path));
