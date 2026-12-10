@@ -54,6 +54,8 @@ describe('the list', () => {
     await open();
     await press('Record');
     expect(text()).toContain('No verdict yet is not a yes');
+    expect(text()).toContain('2 of 17 approved goals');
+    expect(text()).toContain('Wrong ships: 1. Waiting for your verdict: 3.');
     expect(text()).toContain('80-89');
     expect(text()).toContain('piano-coach');
   });

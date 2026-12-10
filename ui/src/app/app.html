@@ -71,6 +71,9 @@
       @if (showRecord()) {
         <div class="sheet">
           @if (record(); as r) {
+            <h2>Clean ships</h2>
+            <p><strong>{{ r.star.clean }}</strong> of {{ r.star.approved }} approved goals shipped without you touching them
+              again and were confirmed. Wrong ships: {{ r.star.wrong }}. Waiting for your verdict: {{ r.star.awaitingVerdict }}.</p>
             <h2>Shipped changes, by confidence</h2>
             <table>
               <thead><tr><th>Confidence</th><th>It worked</th><th>It did not</th><th>Rolled back</th><th>No verdict yet</th></tr></thead>
