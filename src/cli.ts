@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { runContainer, removeContainer } from './adapters/docker.ts';
+import { AGENT_NETWORK, ensureEgress, runContainer, removeContainer } from './adapters/docker.ts';
 import { prepareHome } from './adapters/tools.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
@@ -41,8 +41,9 @@ async function main(): Promise<void> {
   });
   const [command, first, second] = positionals;
   const root = resolve(new URL('..', import.meta.url).pathname);
+  const settings = JSON.parse(readFileSync(join(root, 'settings/tools.json'), 'utf8'));
   const deps: Deps = {
-    root, run: runContainer, remove: removeContainer, home: (tool) => prepareHome(root, tool),
+    root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(root, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool),
     say: (message) => console.log(printable(message)),
     notify: popup,
     checkShip,
@@ -50,7 +51,7 @@ async function main(): Promise<void> {
       const { ship } = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
       return githubRemote(join(dir, 'host.git'), ship.url, ship.branch, ship.workflow);
     },
-    settings: JSON.parse(readFileSync(join(root, 'settings/tools.json'), 'utf8')),
+    settings,
   };
   const need = (value: string | undefined) => { if (!value) throw new Usage(USAGE); return value; };
   const number = (value: string | undefined) => {

@@ -1,5 +1,5 @@
 // One role's run, falling over to the next tool when one fails.
-import type { RunContainer, Mount } from '../adapters/docker.ts';
+import { AGENT_ENV, AGENT_NETWORK, type RunContainer, type Mount } from '../adapters/docker.ts';
 import { toolCommand, type ToolName } from '../adapters/tools.ts';
 import { extractJson } from '../domain/criteria.ts';
 import type { Role } from '../domain/run.ts';
@@ -45,6 +45,7 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
           mounts: [...req.mounts, { host: home.path, path: '/home/agent', readOnly: false }],
           workdir: req.workdir,
           timeoutMs: req.timeoutMs,
+          network: AGENT_NETWORK, env: AGENT_ENV,
         });
       } finally {
         home.dispose();

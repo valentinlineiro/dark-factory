@@ -102,8 +102,11 @@ confidence. Give verdicts: no verdict counts for nothing.
 
 ## Known limits
 
-- Agent containers have open network access while holding that tool's login, so malicious code
-  (for example an npm package the builder installs) could steal it. Revoke a factory login from
+- Agent containers hold a tool's login but reach only the hosts in `egress` (`settings/tools.json`), through
+  a proxy container, `df-egress`, that the factory starts on first use and leaves running; they have no other
+  route out. A host on that list still carries data: the provider APIs and `registry.npmjs.org` accept uploads
+  from anyone with an account, so malicious code could send a login to its own account there. After a tool
+  update, run it once with `EGRESS_LEARN=1` on the proxy to see which hosts it now needs. Revoke a factory login from
   the provider's account page (Anthropic, Google, OpenCode), then delete `logins/<tool>/`. Signing out
   on your own machine does not touch the factory's login, and deleting the folder alone does not
   revoke it.

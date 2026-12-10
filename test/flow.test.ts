@@ -62,7 +62,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
     limits: { builds: 3, agentRuns: over.agentRuns ?? 12, hours: over.hours ?? 4, stepMinutes: 1,
       builderMinutes: over.builderMinutes },
     roles: { definer: pick('claude', 'anthropic'), builder: pick('claude', ships ? 'google' : 'anthropic'),
-      judge: pick('opencode', 'openai'), attacker: pick('claude', 'anthropic') },
+      judge: pick('opencode', 'openai'), attacker: pick('claude', 'anthropic') }, egress: [],
   };
   const said: string[] = [];
   const deps: Deps = {
@@ -967,4 +967,15 @@ test('shouldNotEarnAutonomyFromAShipThatWasRolledBackOrAnsweredNo', () => {
   assert.equal(earnedAutonomy([...three, l('d', 'decision'), l('d', 'rollback')], 'p', 80, 3), false);
   assert.equal(earnedAutonomy([...three, ...[l('e', 'decision'), l('e', 'verdict', { verdict: 'no' })]], 'p', 80, 3), false);
   assert.equal(earnedAutonomy([...three, l('f', 'decision', { confidence: 50 }), l('f', 'rollback')], 'p', 80, 3), true);
+});
+
+test('shouldRunEveryAgentOnTheInternalNetworkThroughTheProxy', async () => {
+  const s = setup();
+  const dir = await create(s);
+  assert.ok(s.calls.some((c) => c.name.endsWith('-definer')));
+  for (const c of s.calls.filter((c) => /-(definer|builder|judge|attacker)$/.test(c.name))) {
+    assert.equal(c.network, 'df-agents', c.name);
+    assert.match(c.env?.HTTPS_PROXY ?? '', /^http:\/\/df-egress:3128$/, c.name);
+  }
+  assert.ok(dir);
 });

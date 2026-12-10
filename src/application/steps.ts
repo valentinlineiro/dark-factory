@@ -19,7 +19,7 @@ import { appendRecord, earnedAutonomy, readRecord, type Line } from '../adapters
 import type { Remote } from '../adapters/github.ts';
 import { measureBaseline, verify, type Project, type VerifyDeps } from './verify.ts';
 
-export interface Settings { limits: Limits & { stepMinutes: number; builderMinutes?: number; shipAgentRuns?: number }; roles: Record<Role, Pick[]> }
+export interface Settings { limits: Limits & { stepMinutes: number; builderMinutes?: number; shipAgentRuns?: number }; roles: Record<Role, Pick[]>; egress: string[] }
 export interface Deps {
   root: string; settings: Settings; run: RunContainer; remove: (name: string) => void;
   home: AgentDeps['home']; say: (message: string) => void;

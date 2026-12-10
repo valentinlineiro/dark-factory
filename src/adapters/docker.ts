@@ -24,6 +24,30 @@ export function dockerArgs(req: ContainerRequest): string[] {
 }
 
 /** The names a run's containers go by, one per kind of step. */
+/** Containers that hold an agent login run on an internal network whose only way out is the allowlist proxy. */
+export const AGENT_NETWORK = 'df-agents';
+const PROXY = 'df-egress';
+const proxyUrl = `http://${PROXY}:3128`;
+export const AGENT_ENV: Record<string, string> = {
+  HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl, HTTP_PROXY: proxyUrl, http_proxy: proxyUrl, NODE_USE_ENV_PROXY: '1',
+};
+
+const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+/** Makes the internal network and the proxy that is its only exit; recreates the proxy when the list changed. */
+export function ensureEgress(imageDir: string, allow: string[]): void {
+  const list = allow.join(',');
+  try { docker('network', 'inspect', AGENT_NETWORK); } catch { docker('network', 'create', '--internal', AGENT_NETWORK); }
+  let label = '';
+  try { label = docker('inspect', '-f', '{{index .Config.Labels "df.allow"}} {{.State.Running}}', PROXY); } catch { /* none yet */ }
+  if (label === `${list} true`) return;
+  removeContainer(PROXY);
+  docker('run', '-d', '--name', PROXY, '--restart', 'unless-stopped', '--network', 'bridge', '--cap-drop=ALL',
+    '--security-opt=no-new-privileges', '--read-only', '--label', `df.allow=${list}`, '-e', `EGRESS_ALLOW=${list}`,
+    '-v', `${imageDir}:/factory:ro`, IMAGE, 'node', '/factory/egress-proxy.mjs');
+  docker('network', 'connect', AGENT_NETWORK, PROXY);
+}
+
 export const roleContainers = (id: string): string[] =>
   ['definer', 'builder', 'judge', 'attacker', 'head', 'verify', 'app', 'e2e'].map((step) => `df-${id}-${step}`);
 
