@@ -138,10 +138,13 @@ async function main(): Promise<void> {
     }
     case 'try': await tryBuild({ root, run: runContainer, remove: removeContainer, say: deps.say }, runDir(root, need(first))); break;
     case 'untry': untry({ root, remove: removeContainer }); break;
-    case 'record':
+    case 'record': {
+      const view = recordView(root), { star } = view;
+      console.log(`North star: ${star.clean} clean ships of ${star.approved} approved goals. Wrong ships: ${star.wrong}. Waiting for your verdict: ${star.awaitingVerdict}.`);
       console.table(summary(readRecord(root)));
-      console.table(recordView(root).runs.map((r) => ({ run: r.id, phase: r.phase, touches: r.touches, 'after approval': r.afterApproval ?? '-', 'active min': r.activeMin })));
+      console.table(view.runs.map((r) => ({ run: r.id, phase: r.phase, touches: r.touches, 'after approval': r.afterApproval ?? '-', 'active min': r.activeMin })));
       break;
+    }
     case 'verdict':
       if (second !== 'yes' && second !== 'no') throw new Usage(USAGE);
       verdict(deps, runDir(root, need(first)), second);

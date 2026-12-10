@@ -20,6 +20,20 @@ approving what "done" means, answering a question, deciding whether to ship, and
 whether it worked. Success: the user decides quickly, from the page, without a terminal and without an
 assistant translating.
 
+## North Star
+**Clean ships:** goals the user approves once, that the factory then ships without the user touching them again,
+and that the user later confirms with `yes`. Counted from the record and each run's log, and shown at the top of
+`factory record`:
+
+- Clean ship: the run shipped, needed the user 0 times after approval, has a `yes` verdict, and was never rolled back.
+- Wrong ship: rolled back, or answered `no`. It counts against the star whatever else was true. Target: zero.
+- Waiting for a verdict: shipped with no touch after approval, not yet judged. It is not clean until the user says `yes`.
+- The user's attention per goal is the cost. `touches` stands in for it; the factory does not time the user.
+
+Baseline on 2026-12-10: 0 clean ships of 17 approved goals, 1 wrong ship, 1 waiting for a verdict.
+First target: 3 clean ships on one project, which is also what earns that project unattended shipping.
+After that, a rate: half of approved goals ship clean.
+
 ## Positioning
 It ships by confidence and escalates to the user when it is not sure, and it records whether it was
 right.

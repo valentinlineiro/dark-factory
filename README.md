@@ -53,7 +53,7 @@ where tests depend on timing until a trial shows they hold up.
                                  # preview once its project has "ship"; --project <name> if not the folder's)
     src/cli.ts rollback <run>
     src/cli.ts stop <run>        # end the work and the run for good; not while it is shipping
-    src/cli.ts record            # confidence against what happened; touches and time per run
+    src/cli.ts record            # the north star (clean ships), confidence against what happened, touches and time per run
 
 The definer sizes each goal. A `bug` (broken behaviour, only to be fixed) gets one criterion and one
 test; anything else is `full`. The size is the first line of `done.md`. To overrule it, say so in
