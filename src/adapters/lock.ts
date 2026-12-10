@@ -1,35 +1,62 @@
 // One process changes a run at a time: the terminal and the page cannot both act on it.
-import { readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 export class RunBusy extends Error {}
 
-const written = (dir: string): number | null => {
-  try { return Number(readFileSync(join(dir, 'lock'), 'utf8')) || null; } catch { return null; }
+/** When the process started, in clock ticks since boot: with its number, it names one process for good. */
+function startOf(pid: number): string | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null;
+  } catch { return null; } // no /proc: the number alone has to do
+}
+
+const content = (dir: string): string | null => {
+  try { return readFileSync(join(dir, 'lock'), 'utf8'); } catch { return null; }
+};
+const parse = (text: string | null) => {
+  const [pid, start] = (text ?? '').split(':');
+  return { pid: Number(pid) || null, start: start || null };
 };
 
-/** The live process holding the run, if any. A killed one leaves a file that holds nothing. */
-export function holder(dir: string): number | null {
-  const pid = written(dir);
+/** Whether the process a lock names is still the one that took it, not a later one with the same number. */
+function alive(text: string | null): number | null {
+  const { pid, start } = parse(text);
   if (!pid) return null;
-  try { process.kill(pid, 0); return pid; } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM' ? pid : null;
-  }
+  try { process.kill(pid, 0); } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' ? pid : null; }
+  return start && startOf(pid) !== null && startOf(pid) !== start ? null : pid;
 }
+
+/** The live process holding the run, if any. A killed one leaves a file that holds nothing. */
+export const holder = (dir: string): number | null => alive(content(dir));
 
 /** Takes the run; the result gives it back. */
 export function takeLock(dir: string): () => void {
   const path = join(dir, 'lock');
-  const write = () => writeFileSync(path, String(process.pid), { flag: 'wx' });
+  const mine = `${process.pid}:${startOf(process.pid) ?? ''}`;
+  const write = () => writeFileSync(path, mine, { flag: 'wx' });
   try { write(); } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-    const pid = holder(dir);
+    const seen = content(dir), pid = alive(seen);
     if (pid) throw new RunBusy(`the run is busy: process ${pid} holds it`);
-    // ponytail: two takers of a dead lock can race, and a reused pid looks alive; use flock if it ever bites.
-    rmSync(path, { force: true });
-    write();
+    // Two takers of a dead lock: only one rename finds the file. If it moved a lock that is not the dead one
+    // (a live taker got in between), the lock goes back and this taker is told the run is busy.
+    const aside = `${path}.${process.pid}.old`;
+    try { renameSync(path, aside); } catch (r) { if ((r as NodeJS.ErrnoException).code === 'ENOENT') throw new RunBusy('the run is busy: another process is taking it'); throw r; }
+    const moved = readFileSync(aside, 'utf8');
+    if (moved !== seen) {
+      try { linkSync(aside, path); } catch { /* someone else has it now: still busy */ }
+      rmSync(aside, { force: true });
+      throw new RunBusy(`the run is busy: process ${parse(moved).pid} holds it`);
+    }
+    rmSync(aside, { force: true });
+    try { write(); } catch (w) {
+      if ((w as NodeJS.ErrnoException).code === 'EEXIST') throw new RunBusy('the run is busy: another process is taking it');
+      throw w;
+    }
   }
-  return () => { if (written(dir) === process.pid) rmSync(path, { force: true }); };
+  return () => { if (parse(content(dir)).pid === process.pid) rmSync(path, { force: true }); };
 }
 
 // The commands that hold a run. `ui` is the factory too, and holds none.
@@ -83,5 +110,5 @@ export async function endHolder(dir: string, cli: string, graceMs = 5000): Promi
       if (!await goneWithin(pid, graceMs)) throw new RunBusy(`process ${pid} would not end`);
     }
   }
-  if (written(dir) === pid) rmSync(join(dir, 'lock'), { force: true });
+  if (parse(content(dir)).pid === pid) rmSync(join(dir, 'lock'), { force: true });
 }

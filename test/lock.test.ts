@@ -100,3 +100,24 @@ test('shouldFreeTheRunWhenTheNumberBelongsToAProcessItMayNotLookAt', async () =>
   await endHolder(dir, join(dir, 'cli.ts'));
   assert.equal(existsSync(join(dir, 'lock')), false);
 });
+
+test('shouldTreatALockAsDeadWhenItsNumberNowBelongsToAnotherProcess', () => {
+  const dir = run();
+  writeFileSync(join(dir, 'lock'), `${process.pid}:1`); // this pid, but started at another time: a reused number
+  assert.equal(holder(dir), null);
+  takeLock(dir);
+  assert.equal(holder(dir), process.pid);
+});
+
+test('shouldLetOnlyOneOfSeveralTakersWinADeadLock', async () => {
+  const dir = run();
+  writeFileSync(join(dir, 'lock'), String(gone()));
+  const script = `import { takeLock } from ${JSON.stringify(new URL('../src/adapters/lock.ts', import.meta.url).href)};
+    try { takeLock(process.argv[1]); await new Promise((r) => setTimeout(r, 400)); console.log('won'); } catch { console.log('busy'); }`;
+  const runs = Array.from({ length: 6 }, () => new Promise<string>((done) => {
+    const c = spawn(process.execPath, ['--input-type=module', '-e', script, dir]);
+    let out = ''; c.stdout.on('data', (d) => { out += d; }); c.on('close', () => done(out.trim()));
+  }));
+  const results = await Promise.all(runs);
+  assert.equal(results.filter((r) => r === 'won').length, 1, results.join());
+});
