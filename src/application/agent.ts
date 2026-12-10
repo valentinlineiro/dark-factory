@@ -63,7 +63,9 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
           attempt.answer = result.stdout.slice(-100_000); // kept in the run log: without it a rejection cannot be explained
         }
       } else {
-        const tail = (result.stdout + result.stderr).trim().slice(-300);
+        // A long answer says what is wrong at the top (an unknown model, a login) and lists things after it.
+        const out = (result.stdout + result.stderr).trim();
+        const tail = out.length > 300 ? `${out.split('\n')[0]!.slice(0, 150)} … ${out.slice(-150)}` : out;
         attempt.error = result.timedOut ? 'timed out' : `exit ${result.code}: ${tail}`;
       }
       deps.say?.(`${req.role} failed after ${minutes(result.ms)} min: ${attempt.error.split('\n')[0]}`);

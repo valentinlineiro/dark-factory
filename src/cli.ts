@@ -15,6 +15,7 @@ import { createServer } from './web/server.ts';
 import { beginner, starter } from './web/start.ts';
 import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
+import { doctor } from './application/doctor.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -30,6 +31,7 @@ factory stop <run>
 factory try <run>
 factory untry
 factory record
+factory doctor
 factory ui [--port 4300]`;
 
 class Usage extends Error {}
@@ -97,6 +99,13 @@ async function main(): Promise<void> {
         server.listen(port, '127.0.0.1', resolve);
       });
       console.log(`The factory's page: http://127.0.0.1:${port}/#k=${token}\nThe link is the key: do not share it. Ctrl-C stops the page, not the runs.`);
+      break;
+    }
+    case 'doctor': {
+      const { probes, problems } = await doctor(deps, deps.settings.roles);
+      for (const p of probes) console.log(`${p.ok ? 'ok  ' : 'FAIL'} ${p.role.padEnd(8)} ${p.pick.tool} ${p.pick.model}${p.ok ? ` (${Math.round(p.ms / 1000)}s)` : `: ${p.reason}`}`);
+      for (const problem of problems) console.log(`! ${problem}`);
+      if (problems.some((p) => p.includes('no tool works'))) process.exitCode = 1;
       break;
     }
     case 'try': await tryBuild({ root, run: runContainer, remove: removeContainer, say: deps.say }, runDir(root, need(first))); break;
