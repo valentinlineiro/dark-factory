@@ -44,7 +44,7 @@ export type Event =
   | { type: 'noTool'; role: Role; reason: string }
   | { type: 'limit'; role: Role; reason: string }
   | { type: 'answered'; text: string; addRuns?: number; addHours?: number; rulings?: Record<number, 'pass' | 'fail'> }
-  | { type: 'attacked'; proven: string | null; protected: string[]; confidence: number | null; attacked: boolean; notes: string }
+  | { type: 'attacked'; proven: string | null; protected: string[]; confidence: number | null; attacked: boolean; notes: string; earned: boolean }
   | { type: 'forceShip'; threshold?: number } // threshold: only for a preview, which has none
   | { type: 'pushing'; commit: string }
   | { type: 'sent' }
@@ -106,16 +106,19 @@ function judged(state: RunState, results: CriterionResult[], report: string): Ru
   return escalate({ ...next, note: report }, 'judge', 'unsure', `Pass or fail?\n${list}`);
 }
 
+export const PROOF = 3; // ponytail: a count, not a statistic; raise it as the record grows
+
 function decide(state: RunState, event: Event & { type: 'attacked' }): RunState {
   const next = { ...state, confidence: event.confidence };
   if (event.proven !== null) return afterFailure(next, event.proven);
   const enough = event.confidence !== null && event.confidence >= next.threshold!;
-  if (event.protected.length === 0 && event.attacked && enough)
+  if (event.protected.length === 0 && event.attacked && enough && event.earned)
     return { ...next, phase: 'shipping', decidedBy: 'factory', escalation: null, note: null };
   const question = [
     `Ship this? Confidence: ${event.confidence ?? 'none'} (threshold ${next.threshold}).`,
     ...(event.protected.length ? [`Protected files changed: ${event.protected.join(', ')}`] : []),
     ...(event.attacked ? [] : ['No attack test ran, so the change has not been attacked.']),
+    ...(event.earned ? [] : [`This project has not yet earned unattended shipping: ${PROOF} confirmed yes verdicts at or above the threshold, and none that failed, are needed.`]),
     event.notes,
     ...findings(next.results),
   ].filter(Boolean).join('\n');

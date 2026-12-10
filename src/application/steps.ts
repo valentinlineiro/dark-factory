@@ -9,13 +9,13 @@ import { takeLock, endHolder } from '../adapters/lock.ts';
 import { roleContainers, type RunContainer } from '../adapters/docker.ts';
 import type { Size } from '../domain/criteria.ts';
 import { InvalidOutput, bugError, parseBuilder, parseCriteria, parseDefiner, parseSize } from '../domain/criteria.ts';
-import { awaitsShipDecision, charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
+import { PROOF, awaitsShipDecision, charge, limitReached, newRun, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 import { attack } from './attack.ts';
 import { rehearse } from './rehearse.ts';
 import { changesTests, isAttack, missingTitle, proposalError, repeated, suspect, testSources, testsDiff, weakened } from './suspect.ts';
 import { rollback, ship } from './ship.ts';
-import { appendRecord, type Line } from '../adapters/record.ts';
+import { appendRecord, earnedAutonomy, readRecord, type Line } from '../adapters/record.ts';
 import type { Remote } from '../adapters/github.ts';
 import { measureBaseline, verify, type Project, type VerifyDeps } from './verify.ts';
 
@@ -301,7 +301,8 @@ async function attacking(deps: Deps, dir: string, state: RunState): Promise<RunS
     dir, state, settings, settings.ship!.protected ?? []);
   const after = charged(dir, state, 'attacker', outcome.attempts, Date.now() - started);
   if ('noTool' in outcome) return apply(dir, after, gaveUp(after, 'attacker', outcome.noTool));
-  return apply(dir, after, outcome.event);
+  const earned = earnedAutonomy(readRecord(deps.root), basename(state.repo), state.threshold!, PROOF);
+  return apply(dir, after, { ...outcome.event, earned });
 }
 
 /** Applies a ship's events, saying each: the wait for a deploy is otherwise silent. */

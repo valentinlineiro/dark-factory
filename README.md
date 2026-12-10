@@ -82,7 +82,7 @@ Add to `projects/<name>.json`:
 (`threshold` and `protected` are optional.) After the checks pass, an attacker writes tests to break
 the change. A failure the judge calls real goes back to the builder. Failed attacks also run on today's
 code; one that fails there too, for behaviour nobody asked for, is ruled old and not sent back. Otherwise the attacker gives a
-confidence, and at the threshold or above the factory pushes one commit to the branch, waits for the
+confidence, and at the threshold or above, once the project has earned it, the factory pushes one commit to the branch, waits for the
 deploy workflow (its job named `deploy` must succeed, so auto-deploy has to be on), and reverts if it fails. Workflows, dependencies, Cloudflare settings, migrations,
 score files, new binaries, links, `.env*`, `.dev.vars*`, `.wrangler/` and the project's `configFiles`
 always come to you. Edited tests do not: the judge rules on whether they weaken anything, including an
@@ -95,6 +95,10 @@ installs, tests or builds beside a deploy token lets any shipped change read it.
 Needs `gh` signed in, an `origin` on GitHub, and a checkout equal to the remote branch. Your checkout
 is not updated: pull when you want to. After shipping, say `factory verdict <run> yes|no`; no answer
 is recorded as unknown. The threshold is yours to change.
+
+Unattended shipping is earned: until three of the project's changes shipped at or above the threshold have a
+`yes` verdict, and none at or above it was rolled back or answered `no`, every ship waits for you, whatever the
+confidence. Give verdicts: no verdict counts for nothing.
 
 ## Known limits
 

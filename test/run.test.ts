@@ -116,8 +116,8 @@ test('shouldCountABuildAsFailedWhenTheBuilderProducedNothing', () => {
 const shipping = (threshold: number | null = 80): RunState =>
   step(step(newRun('r1', 'goal', '/repo', 'abc', limits, threshold), { type: 'defined' }), { type: 'approved' });
 const attacking = () => verified(built(shipping()), 'pass', 'pass');
-const attacked = (s: RunState, over: Partial<{ proven: string | null; protected: string[]; confidence: number | null; attacked: boolean; notes: string }> = {}) =>
-  step(s, { type: 'attacked', proven: null, protected: [], confidence: 90, attacked: true, notes: 'unchecked: audio', ...over });
+const attacked = (s: RunState, over: Partial<{ proven: string | null; protected: string[]; confidence: number | null; attacked: boolean; notes: string; earned: boolean }> = {}) =>
+  step(s, { type: 'attacked', proven: null, protected: [], confidence: 90, attacked: true, notes: 'unchecked: audio', earned: true, ...over });
 const asked = () => attacked(attacking(), { confidence: 50 });
 
 test('shouldAttackInsteadOfPreviewWhenTheProjectShips', () => {
@@ -141,6 +141,12 @@ test('shouldShipWhenConfidenceReachesTheThreshold', () => {
   assert.equal(s.confidence, 80);
   assert.equal(attacked(attacking(), { confidence: 79 }).escalation?.kind, 'confidence');
   assert.equal(attacked(attacking(), { confidence: null }).escalation?.kind, 'confidence');
+});
+
+test('shouldAskWhenConfidenceIsHighButTheProjectHasNotEarnedUnattendedShipping', () => {
+  const s = attacked(attacking(), { confidence: 99, earned: false });
+  assert.equal(s.escalation?.kind, 'confidence');
+  assert.match(s.escalation!.question, /not yet earned/);
 });
 
 test('shouldAskWhenProtectedFilesChangedWhateverTheConfidence', () => {

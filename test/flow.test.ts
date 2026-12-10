@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { proposalError, repeated, testsDiff } from '../src/application/suspect.ts';
 import { createRun, approve, fixTest, drive, answer, verdict, shipNow, rollbackRun, reporter, stopRun, type Deps, type Settings } from '../src/application/steps.ts';
-import { readRecord, summary } from '../src/adapters/record.ts';
+import { appendRecord, earnedAutonomy, readRecord, summary } from '../src/adapters/record.ts';
 import type { Remote } from '../src/adapters/github.ts';
 import { holder } from '../src/adapters/lock.ts';
 import { roleContainers } from '../src/adapters/docker.ts';
@@ -33,7 +33,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** The size the definer answers, the test file it writes, and one it names like an attack test. */
   size?: string; spec?: string; plantsAttack?: boolean;
   /** The builder commits on its first this many runs only; noHead: its commit cannot be read. */
-  commits?: number; noHead?: boolean; builderMinutes?: number; testNote?: string } = {}) {
+  commits?: number; noHead?: boolean; builderMinutes?: number; testNote?: string; unearned?: boolean } = {}) {
   let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
@@ -148,6 +148,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   };
   const logged = (dir: string) => readFileSync(join(dir, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const branches = () => git(repo, 'branch', '--list', 'factory/*');
+  if (ships && !over.unearned) earnedRecord(root, 'app');
   return { root, repo, deps, calls, logged, branches, said, sent };
 }
 const create = (s: ReturnType<typeof setup>) => createRun(s.deps, s.repo, 'make it work', 'app');
@@ -547,6 +548,12 @@ async function run(s: ReturnType<typeof setup>) {
   return dir;
 }
 
+const earnedRecord = (root: string, project: string) => ['a', 'b', 'c'].forEach((run) => {
+  const line = { run, project, goal: 'g', confidence: 85, threshold: 80, decidedBy: 'user' as const };
+  appendRecord(root, { ...line, event: 'decision', commit: 'c', verdict: null });
+  appendRecord(root, { ...line, event: 'verdict', commit: null, verdict: 'yes' });
+});
+
 test('shouldShipWithoutAskingWhenConfidenceIsHighEnough', async () => {
   const s = setup({ confidence: 92 });
   const dir = await create(s);
@@ -557,8 +564,9 @@ test('shouldShipWithoutAskingWhenConfidenceIsHighEnough', async () => {
   assert.equal(loadState(dir).phase, 'shipped');
   assert.deepEqual(s.sent, ['squashed']);
   const lines = readRecord(s.root);
-  assert.equal(lines.length, 1);
-  assert.deepEqual([lines[0].confidence, lines[0].threshold, lines[0].decidedBy, lines[0].commit], [92, 80, 'factory', 'squashed']);
+  const last = lines.filter((l) => l.run === loadState(dir).id);
+  assert.equal(last.length, 1);
+  assert.deepEqual([last[0].confidence, last[0].threshold, last[0].decidedBy, last[0].commit], [92, 80, 'factory', 'squashed']);
   verdict(s.deps, dir, 'no');
   assert.equal(summary(readRecord(s.root))['90-100'].no, 1);
 });
@@ -939,4 +947,24 @@ test('shouldSayTheRunWasStoppedWhenAskedToRunIt', async () => {
   await drive(s.deps, dir);
   assert.match(s.said.join('\n'), /was stopped/);
   assert.doesNotMatch(s.said.join('\n'), /factory approve/);
+});
+
+test('shouldAskEvenAtHighConfidenceWhenTheRecordHasNoConfirmedShips', async () => {
+  const s = setup({ confidence: 99, unearned: true });
+  const dir = await run(s);
+  assert.equal(loadState(dir).escalation?.kind, 'confidence');
+  assert.deepEqual(s.sent, []);
+});
+
+test('shouldNotEarnAutonomyFromAShipThatWasRolledBackOrAnsweredNo', () => {
+  const l = (run: string, event: 'decision' | 'rollback' | 'verdict', over = {}) => ({ at: '', run, project: 'p', goal: 'g',
+    event, confidence: 90, threshold: 80, decidedBy: 'user' as const, commit: event === 'decision' ? 'c' : null, verdict: null, ...over });
+  const yes = (run: string) => [l(run, 'decision'), l(run, 'verdict', { verdict: 'yes' })];
+  const three = ['a', 'b', 'c'].flatMap(yes);
+  assert.equal(earnedAutonomy(three, 'p', 80, 3), true);
+  assert.equal(earnedAutonomy(three, 'other', 80, 3), false);
+  assert.equal(earnedAutonomy(three.slice(0, 4), 'p', 80, 3), false);
+  assert.equal(earnedAutonomy([...three, l('d', 'decision'), l('d', 'rollback')], 'p', 80, 3), false);
+  assert.equal(earnedAutonomy([...three, ...[l('e', 'decision'), l('e', 'verdict', { verdict: 'no' })]], 'p', 80, 3), false);
+  assert.equal(earnedAutonomy([...three, l('f', 'decision', { confidence: 50 }), l('f', 'rollback')], 'p', 80, 3), true);
 });

@@ -68,7 +68,7 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
   const attempts: Attempt[] = [];
   const done = (over: Partial<Attacked>): AttackOutcome => ({
     attempts,
-    event: { type: 'attacked', proven: null, protected: guarded, confidence: null, attacked: false, notes: '', ...over },
+    event: { type: 'attacked', proven: null, protected: guarded, confidence: null, attacked: false, notes: '', earned: false, ...over },
   });
   // A read-only agent could follow a link out of its folder, to its own login.
   if (changed.some((c) => c.special))

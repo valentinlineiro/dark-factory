@@ -41,3 +41,18 @@ export function summary(lines: Line[]): Record<string, Band> {
   }
   return bands;
 }
+
+/** Unattended shipping is earned: `needed` runs of this project shipped at or above the threshold and
+ *  confirmed `yes`, and none at or above it was rolled back or answered `no`. No verdict is not a yes. */
+export function earnedAutonomy(lines: Line[], project: string, threshold: number, needed: number): boolean {
+  let good = 0;
+  for (const run of new Set(lines.filter((l) => l.project === project).map((l) => l.run))) {
+    const own = lines.filter((l) => l.run === run);
+    const decision = own.filter((l) => l.event === 'decision' && l.commit).at(-1);
+    if (!decision || decision.confidence === null || decision.confidence < threshold) continue;
+    const verdict = own.filter((l) => l.event === 'verdict').at(-1)?.verdict;
+    if (own.some((l) => l.event === 'rollback') || verdict === 'no') return false;
+    if (verdict === 'yes') good++;
+  }
+  return good >= needed;
+}
