@@ -21,7 +21,7 @@ export interface Sheet extends Row {
 /** What happened to shipped changes, by confidence band, and what each run cost the user. */
 export interface RecordView {
   /** Clean ships: approved once, shipped with no further touch, confirmed yes. See PRODUCT.md. */
-  star: { approved: number; clean: number; wrong: number; awaitingVerdict: number };
+  star: { approved: number; clean: number; wrong: number; awaitingVerdict: number; unjudged: number };
   bands: { band: string; yes: number; no: number; rolledBack: number; unknown: number }[];
   runs: { id: string; project: string; phase: string; touches: number; afterApproval: number | null; activeMin: number }[];
 }

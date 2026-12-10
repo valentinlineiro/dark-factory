@@ -140,7 +140,7 @@ async function main(): Promise<void> {
     case 'untry': untry({ root, remove: removeContainer }); break;
     case 'record': {
       const view = recordView(root), { star } = view;
-      console.log(`North star: ${star.clean} clean ships of ${star.approved} approved goals. Wrong ships: ${star.wrong}. Waiting for your verdict: ${star.awaitingVerdict}.`);
+      console.log(`North star: ${star.clean} clean ships of ${star.approved} approved goals. Wrong ships: ${star.wrong}. Waiting for your verdict: ${star.awaitingVerdict}. Shipped without any verdict: ${star.unjudged}.`);
       console.table(summary(readRecord(root)));
       console.table(view.runs.map((r) => ({ run: r.id, phase: r.phase, touches: r.touches, 'after approval': r.afterApproval ?? '-', 'active min': r.activeMin })));
       break;

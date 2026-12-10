@@ -2,6 +2,10 @@
   <strong>dark-factory</strong>
   <button type="button" class="link" [attr.aria-pressed]="showRecord()" (click)="toggleRecord()">Record</button>
   <span>{{ waiting().length ? 'Needs you: ' + waiting().length : 'Nothing needs you' }}</span>
+  @if (record()?.star; as s) {
+    <span>Clean ships: {{ s.clean }} of {{ s.approved }}</span>
+    @if (s.unjudged) { <span>{{ s.unjudged }} shipped without a verdict</span> }
+  }
 </header>
 
 @if (state() === 'unauthorized') {

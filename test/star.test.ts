@@ -7,12 +7,12 @@ const run = (over: Partial<RunFacts>): RunFacts => ({ phase: 'shipped', afterApp
 test('shouldCountAShipAsCleanOnlyWhenNoTouchAfterApprovalAndTheVerdictIsYes', () => {
   const star = northStar([
     run({}),                         // clean
-    run({ afterApproval: 2 }),       // needed the user: not clean, not wrong
+    run({ afterApproval: 2, verdict: null }), // needed the user, no verdict: counts as unjudged only
     run({ verdict: null }),          // waiting for a verdict
     run({ phase: 'preview', verdict: null, afterApproval: 1 }),
     run({ phase: 'stopped', afterApproval: null, verdict: null }), // never approved
   ]);
-  assert.deepEqual(star, { approved: 4, clean: 1, wrong: 0, awaitingVerdict: 1 });
+  assert.deepEqual(star, { approved: 4, clean: 1, wrong: 0, awaitingVerdict: 1, unjudged: 2 });
 });
 
 test('shouldCountARollbackOrANoAsWrongWhateverElseIsTrue', () => {

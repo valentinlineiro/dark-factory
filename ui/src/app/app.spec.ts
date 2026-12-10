@@ -49,6 +49,13 @@ describe('the list', () => {
     expect(text()).not.toContain('Try the build');
   });
 
+  it('shouldShowTheCleanShipTallyAndShippedChangesWithoutAVerdictBeforeTheRecordIsOpened', async () => {
+    serve([sheet()]);
+    await open();
+    expect(text()).toContain('Clean ships: 2 of 17');
+    expect(text()).toContain('4 shipped without a verdict');
+  });
+
   it('shouldShowTheRecordWithUnknownKeptApartFromYesWhenRecordIsOpened', async () => {
     serve([sheet()]);
     await open();

@@ -101,6 +101,8 @@ export class App {
         if (this.selected() === sheet.id) this.sheet.set(sheet);
       }
       this.state.set('ok');
+      // The header's tally. A record that cannot be read leaves the last one: it is not the factory being gone.
+      try { this.record.set(await this.api.record()); } catch { /* keep the last */ }
     } catch (error) {
       this.state.set(error instanceof Unauthorized ? 'unauthorized' : 'unreachable');
     }
