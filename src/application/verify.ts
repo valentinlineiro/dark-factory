@@ -257,7 +257,8 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   cpSync(join(results, 'shots'), join(evidence, 'shots'), { recursive: true, filter: noLinks });
   writeFileSync(join(evidence, 'diff.patch'), diff(bare, state.baseCommit, commit));
   writeFileSync(join(evidence, 'checks.txt'), `${built.output}\n${tail(e2e)}`);
-  writeFileSync(join(evidence, 'changed-tests-and-config.txt'), [...tests.modified, ...configs].join('\n') || 'none');
+  writeFileSync(join(evidence, 'changed-tests-and-config.txt'),
+    [...tests.modified, ...configs, ...tests.weakened.map((l) => `WEAKENED ${l}`)].join('\n') || 'none');
   const images = [...new Set(judged.flatMap((c) => c.shots!.flatMap(shotPaths)))].map((shot) => `/evidence/shots/${shot}`);
   const prompt = [
     readFileSync(join(factory, 'prompts/judge.md'), 'utf8'),
