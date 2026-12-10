@@ -10,6 +10,8 @@ import type { Remote } from '../adapters/github.ts';
 import { kindNote, type Project, type VerifyDeps } from './verify.ts';
 
 
+/** The checkout: prompts and the like. The user's data is `deps.root`. */
+const code = new URL('../../', import.meta.url).pathname;
 export interface Settings { limits: Limits & { stepMinutes: number; builderMinutes?: number; shipAgentRuns?: number; memoryGb?: number; minFreeGb?: number }; roles: Record<Role, Pick[]>; egress: string[] }
 export interface Deps {
   root: string; settings: Settings; run: RunContainer; remove: (name: string) => void;
@@ -93,7 +95,7 @@ export const testNote = (dir: string) => {
 };
 
 export const prompt = (deps: Deps, dir: string, role: string, state: RunState) => [
-  readFileSync(join(deps.root, 'prompts', `${role}.md`), 'utf8'),
+  readFileSync(join(code, 'prompts', `${role}.md`), 'utf8'),
   `Goal: ${state.goal}`,
   ...(role === 'definer' ? [...kindNote(project(dir)), ...testNote(dir)] : []),
   ...(state.note ? [`Since the last attempt:\n${state.note}`] : []),

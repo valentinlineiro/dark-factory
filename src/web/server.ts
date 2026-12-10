@@ -3,21 +3,27 @@
 import * as http from 'node:http';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
-import { dirname, extname, join, normalize, sep } from 'node:path';
+import { extname, join, normalize, sep } from 'node:path';
 import { rows, sheet, shotPath } from '../application/sheet.ts';
 import { recordView } from '../application/record-view.ts';
 import { runDir } from '../adapters/store.ts';
+import { repoOf } from '../adapters/home.ts';
 import { ACTIONS, decide, Refused } from './actions.ts';
 
 /** Starts a command on a run as its own process and calls exit when it ends. */
 export type Start = (id: string, action: string, args: string[], exit: () => void) => void;
 /** Starts `factory new` for a run that has no id yet. */
 export type Begin = (args: string[]) => void;
-export interface Options { root: string; token: string; start: Start; begin: Begin; dist: string }
+/** root: the data home. code: the checkout, which the page's own files and the repositories beside it belong to. */
+export interface Options { root: string; code: string; token: string; start: Start; begin: Begin; dist: string }
 
-/** Projects the page may start a run for: a `projects/<name>.json` whose repository sits beside this one. */
-export const startable = (root: string) => readdirSync(join(root, 'projects')).filter((f) => f.endsWith('.json'))
-  .map((f) => f.slice(0, -5)).filter((name) => existsSync(join(dirname(root), name, '.git'))).sort();
+/** Projects the page may start a run for: a `projects/<name>.json` whose repository is where `repoOf` says. */
+export const startable = (root: string, code: string) => {
+  try {
+    return readdirSync(join(root, 'projects')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))
+      .filter((name) => existsSync(join(repoOf(root, code, name), '.git'))).sort();
+  } catch { return []; } // no projects folder yet
+};
 
 const HEADERS = {
   'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; " +
@@ -42,7 +48,7 @@ const matches = (given: unknown, token: string) =>
 
 function api(options: Options, res: http.ServerResponse, parts: string[]): void {
   const [runs, id, shots, viewport, name] = parts;
-  if (runs === 'projects' && parts.length === 1) return sendJson(res, 200, startable(options.root));
+  if (runs === 'projects' && parts.length === 1) return sendJson(res, 200, startable(options.root, options.code));
   if (runs === 'record' && parts.length === 1) return sendJson(res, 200, recordView(options.root));
   if (runs !== 'runs') return send(res, 404, 'not found');
   if (id === undefined) return sendJson(res, 200, rows(options.root));
@@ -84,9 +90,9 @@ export function createServer(options: Options): http.Server {
     if (runs === 'new' && parts.length === 1) {
       const given = await body(req);
       const { project, goal } = given;
-      if (typeof project !== 'string' || !startable(options.root).includes(project)) throw new Refused(400, 'choose a project');
+      if (typeof project !== 'string' || !startable(options.root, options.code).includes(project)) throw new Refused(400, 'choose a project');
       if (typeof goal !== 'string' || !goal.trim() || goal.includes('\0')) throw new Refused(400, 'write the goal first');
-      try { options.begin(['new', '--project', project, '--', join(dirname(options.root), project), goal.trim()]); } catch {
+      try { options.begin(['new', '--project', project, '--', repoOf(options.root, options.code, project), goal.trim()]); } catch {
         throw new Refused(500, 'the command could not be started');
       }
       return sendJson(res, 202, { started: true });

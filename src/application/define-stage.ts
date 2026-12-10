@@ -13,6 +13,8 @@ import { agent, apply, charged, criteria, fresh, gaveUp, project, prompt, report
 
 const SEND_BACKS = 2; // faulty tests go back to the definer this often, then to the user
 
+/** The checkout: prompts and the like. The user's data is `deps.root`. */
+const code = new URL('../../', import.meta.url).pathname;
 export async function define(deps: Deps, dir: string, state: RunState): Promise<RunState> {
   const limit = limitReached(state);
   if (limit) return apply(dir, state, { type: 'limit', role: 'definer', reason: limit });
@@ -87,7 +89,7 @@ export async function fixing(deps: Deps, dir: string, state: RunState): Promise<
   cpSync(join(dir, 'frozen'), out, { recursive: true });
   const report = join(dir, 'report.txt');
   const asked = [
-    readFileSync(join(deps.root, 'prompts/fixer.md'), 'utf8'), `Goal: ${state.goal}`,
+    readFileSync(join(code, 'prompts/fixer.md'), 'utf8'), `Goal: ${state.goal}`,
     ...kindNote(project(dir)), ...testNote(dir),
     `Why a test is suspected:\n${state.fault}`,
     ...(existsSync(report) ? [`Latest check report:\n${readFileSync(report, 'utf8')}`] : []),

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { homedir } from 'node:os';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
+import { factoryHome, migrate, settingsFile } from './adapters/home.ts';
 import { prepareHome } from './adapters/tools.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
@@ -33,6 +35,8 @@ factory try <run>
 factory untry
 factory record
 factory doctor
+factory home
+factory migrate
 factory prune [--days 14] [--dry-run]
 factory ui [--port 4300]`;
 
@@ -44,12 +48,19 @@ async function main(): Promise<void> {
     options: OPTIONS,
   });
   const [command, first, second] = positionals;
-  const root = resolve(new URL('..', import.meta.url).pathname);
-  const settings = JSON.parse(readFileSync(join(root, 'settings/tools.json'), 'utf8'));
+  const code = resolve(new URL('..', import.meta.url).pathname);
+  const root = factoryHome(code); // the data: runs, records, logins, projects, settings
+  if (command === 'home') return void console.log(root);
+  if (command === 'migrate') {
+    const to = process.env.FACTORY_HOME ? resolve(process.env.FACTORY_HOME) : join(homedir(), '.dark-factory');
+    const moved = migrate(code, to);
+    return void console.log(`Moved to ${to}: ${moved.join(', ')}.\nThe factory uses it from now on (set FACTORY_HOME to keep it elsewhere). The checkout's own project files can stay as examples.`);
+  }
+  const settings = JSON.parse(readFileSync(settingsFile(code, root), 'utf8'));
   // Every container gets a memory cap, so a runaway build is killed instead of the machine.
   const runContainer: RunContainer = (req) => unlimited({ memory: `${settings.limits.memoryGb ?? 6}g`, ...req });
   const deps: Deps = {
-    root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(root, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool),
+    root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool),
     say: (message) => console.log(printable(message)),
     notify: popup,
     checkShip,
@@ -112,7 +123,7 @@ async function main(): Promise<void> {
     case 'ui': {
       const port = number(values.port) ?? 4300;
       const token = randomBytes(32).toString('hex');
-      const server = createServer({ root, token, start: starter(root), begin: beginner(root), dist: join(root, 'ui/dist/browser') });
+      const server = createServer({ root, token, code, start: starter(root, code), begin: beginner(root, code), dist: join(code, 'ui/dist/browser') });
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
         server.listen(port, '127.0.0.1', resolve);

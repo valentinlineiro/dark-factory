@@ -26,7 +26,7 @@ async function serve(built = true) {
   const done: (() => void)[] = [];
   const start: Start = (id, action, args, exit) => { started.push([id, action, args]); done.push(exit); };
   const begun: string[][] = [];
-  const server = createServer({ root: base, token: TOKEN, start, begin: (args) => { begun.push(args); }, dist });
+  const server = createServer({ root: base, code: base, token: TOKEN, start, begin: (args) => { begun.push(args); }, dist });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -252,7 +252,7 @@ test('shouldKeepTheOutputAndTheExitCodeOfTheCommandItStarts', async () => {
   write(base, 'src/cli.ts', "console.log('got', ...process.argv.slice(2)); process.exitCode = 1;");
   write(base, 'package.json', '{"type":"module"}');
   write(dir, 'action.json', '{"action":"old","code":1}');
-  await new Promise<void>((resolve) => starter(base)('r1', 'ship', ['ship', '--', 'r1'], resolve));
+  await new Promise<void>((resolve) => starter(base, base)('r1', 'ship', ['ship', '--', 'r1'], resolve));
   assert.match(readFileSync(join(dir, 'console.log'), 'utf8'), /got ship -- r1/);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'action.json'), 'utf8')), { action: 'ship', code: 1 });
 });
@@ -261,7 +261,7 @@ test('shouldNotBlockARunWhenStartingItsCommandThrows', async () => {
   const base = root();
   fakeRun(base, 'r1', escalation('protected'));
   let fail = true;
-  const server = createServer({ root: base, token: TOKEN, dist: base,
+  const server = createServer({ root: base, code: base, token: TOKEN, dist: base,
     start: () => { if (fail) throw new Error('spawn failed'); } });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -309,6 +309,16 @@ test('shouldStartANewRunOnlyForAProjectWhoseRepositoryIsBesideTheFactory', async
   assert.deepEqual(s.begun, []);
   assert.equal((await post({ project: 'app', goal: ' --fix it ' })).status, 202);
   assert.deepEqual(s.begun, [['new', '--project', 'app', '--', join(dirname(s.base), 'app'), '--fix it']]);
+});
+
+test('shouldFindAProjectsRepositoryWhereItsRepoSettingSaysWhenItIsGiven', async () => {
+  const s = await serve();
+  const elsewhere = join(dirname(s.base), 'elsewhere-repo');
+  mkdirSync(join(elsewhere, '.git'), { recursive: true });
+  write(s.base, 'projects/app.json', JSON.stringify({ repo: elsewhere }));
+  assert.deepEqual(await (await s.get('/api/projects')).json(), ['app']);
+  await fetch(`${s.url}/api/new`, { method: 'POST', headers: { 'x-factory-token': TOKEN }, body: JSON.stringify({ project: 'app', goal: 'go' }) });
+  assert.deepEqual(s.begun, [['new', '--project', 'app', '--', elsewhere, 'go']]);
 });
 
 test('shouldServeTheRecordWithAllBandsAndEachRunsTouches', async () => {

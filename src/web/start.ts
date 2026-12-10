@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { runDir } from '../adapters/store.ts';
 import type { Begin, Start } from './server.ts';
 
-export const starter = (root: string): Start => (id, action, args, exit) => {
+export const starter = (root: string, code: string): Start => (id, action, args, exit) => {
   const dir = runDir(root, id);
   rmSync(join(dir, 'action.json'), { force: true });
   const log = openSync(join(dir, 'console.log'), 'a');
   let child;
   try {
-    child = spawn(process.execPath, [join(root, 'src/cli.ts'), ...args], { cwd: root, detached: true, stdio: ['ignore', log, log] });
+    child = spawn(process.execPath, [join(code, 'src/cli.ts'), ...args], { cwd: root, env: { ...process.env, FACTORY_HOME: root }, detached: true, stdio: ['ignore', log, log] });
   } finally { closeSync(log); }
   const ended = (code: number) => {
     writeFileSync(join(dir, 'action.json'), JSON.stringify({ action, code }));
@@ -23,11 +23,11 @@ export const starter = (root: string): Start => (id, action, args, exit) => {
 };
 
 /** `factory new`: the run's folder does not exist yet, so its output goes to runs/new.log. */
-export const beginner = (root: string): Begin => (args) => {
+export const beginner = (root: string, code: string): Begin => (args) => {
   mkdirSync(join(root, 'runs'), { recursive: true });
   const log = openSync(join(root, 'runs', 'new.log'), 'a');
   try {
-    const child = spawn(process.execPath, [join(root, 'src/cli.ts'), ...args], { cwd: root, detached: true, stdio: ['ignore', log, log] });
+    const child = spawn(process.execPath, [join(code, 'src/cli.ts'), ...args], { cwd: root, env: { ...process.env, FACTORY_HOME: root }, detached: true, stdio: ['ignore', log, log] });
     child.on('error', () => {});
     child.unref();
   } finally { closeSync(log); }

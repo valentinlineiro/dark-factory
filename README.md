@@ -6,6 +6,19 @@ unless the project opts in to shipping (below).
 
 Design: `docs/superpowers/specs/`. Tool facts and subscription terms: `docs/probe.md`.
 
+## Where your data lives
+
+The checkout holds only code. Runs, the record, tool logins, project files and your settings live in the data home,
+which `src/cli.ts home` prints: `$FACTORY_HOME` if set, else `~/.dark-factory`. A checkout that already holds runs,
+records or logins keeps using itself, so nothing changes until you move out:
+
+    src/cli.ts migrate              # moves runs, records and logins to ~/.dark-factory and copies projects/
+
+It refuses while a run is being worked on, or when the new home already has files. Settings: put your own at
+`<home>/settings/tools.json`; without one the factory uses the checkout's `settings/tools.json`. A project's file
+(`<home>/projects/<name>.json`) may say `"repo": "~/code/app"`; without it the repository is the folder `<name>`
+beside the checkout. Upgrading is then `git pull`.
+
 ## Setup
 
     scripts/build-image.sh          # again after an agent CLI updates
@@ -29,7 +42,7 @@ older than 14 days first, and refuses only if that is not enough.
 `src/cli.ts prune [--days 14] [--dry-run]` removes the checkouts and installs of runs that finished (shipped,
 reverted, stopped) more than that many days ago and that nobody holds. State, log, criteria, screenshots and
 `host.git` stay, so the page, the record, verdicts and rollback keep working.
-Each target repository needs `projects/<folder name>.json` (see `projects/piano-coach.json`).
+Each target repository needs `<home>/projects/<name>.json` (see `projects/piano-coach.json` in the checkout for an example).
 Set `"cpus"` there to the processor count of the machine that gates your deploy: install and checks get
 that many, so tests that only fail on a smaller machine fail here first.
 `"viewports"` lists the screen sizes the tests run at (default `["ipad", "phone"]`; also `phone-portrait`,
