@@ -112,3 +112,23 @@ test('shouldSayWhenAnAgentStartsAndWhyItFailed', async () => {
   assert.deepEqual(lines, ['builder started: claude a', 'builder failed after 2 min: exit 1: boom',
     'builder started: claude a', 'builder finished (0 min)']);
 });
+
+test('shouldPassAKeyByNameAndNotStartAToolThatHasNoneToTheNextOne', async () => {
+  const calls: ContainerRequest[] = [];
+  const run = async (req: ContainerRequest): Promise<ContainerResult> => { calls.push(req); return { code: 0, stdout: ok, stderr: '', ms: 5, timedOut: false }; };
+  const home = (tool: string) => tool === 'claude'
+    ? { path: '/h', dispose: () => {}, secretEnv: [], missing: 'no key: set ANTHROPIC_API_KEY' }
+    : { path: '/h', dispose: () => {}, secretEnv: ['OPENAI_API_KEY'] };
+  const r = await runRole({ run, home, picks: [claude, opencode] }, request);
+  assert.ok(r.ok);
+  assert.deepEqual(r.attempts.map((a) => a.tool), ['opencode']); // claude never started: no container for it
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0]!.secretEnv, ['OPENAI_API_KEY']);
+});
+
+test('shouldSayWhichKeyIsMissingWhenNoToolCanUseOne', async () => {
+  const home = () => ({ path: '/h', dispose: () => {}, secretEnv: [], missing: 'no key: set ANTHROPIC_API_KEY' });
+  const r = await runRole({ run: async () => { throw new Error('no container'); }, home, picks: [claude] }, request);
+  assert.ok(!r.ok);
+  assert.match(r.reason, /claude: no key: set ANTHROPIC_API_KEY/);
+});

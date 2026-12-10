@@ -1,5 +1,6 @@
 // Runs one command in a throwaway container. No shell anywhere on the way.
 import { spawn, execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 
 export interface Mount { host: string; path: string; readOnly: boolean }
 export interface ContainerRequest {
@@ -7,6 +8,8 @@ export interface ContainerRequest {
   detach?: boolean; network?: string; cpus?: number; ports?: string[];
   /** Memory cap such as '6g', swap included: a runaway build is killed, not the machine. */
   memory?: string;
+  /** Names of host environment variables to pass in (a key): only the name goes on the command line, never the value. */
+  secretEnv?: string[];
 }
 export interface ContainerResult { code: number; stdout: string; stderr: string; ms: number; timedOut: boolean }
 export type RunContainer = (req: ContainerRequest) => Promise<ContainerResult>;
@@ -22,6 +25,7 @@ export function dockerArgs(req: ContainerRequest): string[] {
     '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=2048',
     ...req.mounts.flatMap((m) => ['-v', `${m.host}:${m.path}${m.readOnly ? ':ro' : ''}`]),
     ...Object.entries(req.env ?? {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+    ...(req.secretEnv ?? []).flatMap((name) => ['-e', name]),
     '-w', req.workdir, IMAGE, ...req.argv,
   ];
 }
@@ -43,12 +47,27 @@ export function ensureEgress(imageDir: string, allow: string[]): void {
   try { docker('network', 'inspect', AGENT_NETWORK); } catch { docker('network', 'create', '--internal', AGENT_NETWORK); }
   let label = '';
   try { label = docker('inspect', '-f', '{{index .Config.Labels "df.allow"}} {{.State.Running}}', PROXY); } catch { /* none yet */ }
-  if (label === `${list} true`) return;
-  removeContainer(PROXY);
-  docker('run', '-d', '--name', PROXY, '--restart', 'unless-stopped', '--network', 'bridge', '--cap-drop=ALL',
-    '--security-opt=no-new-privileges', '--read-only', '--label', `df.allow=${list}`, '-e', `EGRESS_ALLOW=${list}`,
-    '-v', `${imageDir}:/factory:ro`, IMAGE, 'node', '/factory/egress-proxy.mjs');
-  docker('network', 'connect', AGENT_NETWORK, PROXY);
+  if (label !== `${list} true`) {
+    removeContainer(PROXY);
+    docker('run', '-d', '--name', PROXY, '--restart', 'unless-stopped', '--network', 'bridge', '--cap-drop=ALL',
+      '--security-opt=no-new-privileges', '--read-only', '--label', `df.allow=${list}`, '-e', `EGRESS_ALLOW=${list}`,
+      '-v', `${resolve(imageDir)}:/factory:ro`, IMAGE, 'node', '/factory/egress-proxy.mjs'); // absolute: a relative path is a volume name to docker
+  }
+  joinAgents();
+}
+
+/** Docker can refuse a connect for a moment after a container starts, so it is tried again; and an earlier miss is mended. */
+function joinAgents(): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      if (!docker('inspect', '-f', '{{json .NetworkSettings.Networks}}', PROXY).includes(`"${AGENT_NETWORK}"`))
+        docker('network', 'connect', AGENT_NETWORK, PROXY);
+      return;
+    } catch (error) {
+      if (attempt >= 8) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    }
+  }
 }
 
 export const roleContainers = (id: string): string[] =>
@@ -66,6 +85,14 @@ export const removeContainersUsing = (folder: string) => {
   } catch { /* no docker, so no container */ }
 };
 
+/** Output with the value of each named key replaced: a provider's error message may quote the key it refused. */
+export function redact(text: string, names: string[] = [], env: NodeJS.ProcessEnv = process.env): string {
+  return names.reduce((out, name) => {
+    const value = env[name];
+    return value && value.length >= 8 ? out.split(value).join(`[${name}]`) : out;
+  }, text);
+}
+
 export const runContainer: RunContainer = (req) => {
   removeContainer(req.name); // left over from a killed factory
   return new Promise((resolve, reject) => {
@@ -78,7 +105,7 @@ export const runContainer: RunContainer = (req) => {
     child.on('error', (e) => { clearTimeout(timer); reject(e); });
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout, stderr, ms: Date.now() - started, timedOut });
+      resolve({ code: code ?? 1, stdout: redact(stdout, req.secretEnv), stderr: redact(stderr, req.secretEnv), ms: Date.now() - started, timedOut });
     });
   });
 };

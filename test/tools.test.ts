@@ -168,3 +168,64 @@ test('shouldCapMemoryAndSwapTogetherWhenARequestAsksForIt', () => {
   assert.match(args, /--memory 6g --memory-swap 6g/);
   assert.doesNotMatch(dockerArgs(base).join(' '), /--memory/);
 });
+
+import { keyUse } from '../src/adapters/tools.ts';
+import { loadKeys } from '../src/adapters/keys.ts';
+import { chmodSync } from 'node:fs';
+
+test('shouldNameTheKeysASetToolHasAndSayWhenItHasNone', () => {
+  assert.deepEqual(keyUse('claude', { ANTHROPIC_API_KEY: 'k' }), { secretEnv: ['ANTHROPIC_API_KEY'] });
+  assert.match(keyUse('claude', {}).missing!, /set ANTHROPIC_API_KEY/);
+  assert.deepEqual(keyUse('opencode', { OPENAI_API_KEY: 'k', GEMINI_API_KEY: 'g', PATH: '/bin' }).secretEnv, ['OPENAI_API_KEY', 'GEMINI_API_KEY']);
+  assert.match(keyUse('agy', { ANTHROPIC_API_KEY: 'k' }).missing!, /no API-key mode/);
+});
+
+test('shouldStartAKeyedToolFromAnEmptyHomeNotACopyOfItsLogin', () => {
+  const root = mkdtempSync(join(tmpdir(), 'df-key-'));
+  mkdirSync(join(root, 'logins/claude'), { recursive: true });
+  writeFileSync(join(root, 'logins/claude/token'), 'LOGIN-SECRET');
+  const home = prepareHome(root, 'claude', 'key', { ANTHROPIC_API_KEY: 'k' });
+  assert.deepEqual([home.secretEnv, existsSync(join(home.path, 'token'))], [['ANTHROPIC_API_KEY'], false]);
+  home.dispose();
+  assert.equal(existsSync(home.path), false);
+  assert.equal(readFileSync(join(root, 'logins/claude/token'), 'utf8'), 'LOGIN-SECRET'); // the login is untouched
+});
+
+test('shouldNeverPutAKeysValueOnTheDockerCommandLine', () => {
+  const args = dockerArgs({ name: 'n', argv: ['x'], mounts: [], workdir: '/w', timeoutMs: 1, secretEnv: ['ANTHROPIC_API_KEY'] });
+  assert.deepEqual(args.slice(args.indexOf('ANTHROPIC_API_KEY') - 1, args.indexOf('ANTHROPIC_API_KEY') + 1), ['-e', 'ANTHROPIC_API_KEY']);
+  assert.equal(args.some((a) => a.includes('=') && a.startsWith('ANTHROPIC')), false);
+});
+
+test('shouldLoadKeysFromAPrivateFileWithoutOverridingTheEnvironment', () => {
+  const home = mkdtempSync(join(tmpdir(), 'df-keys-'));
+  const file = join(home, 'keys.env');
+  writeFileSync(file, '# mine\nANTHROPIC_API_KEY="from-file"\nexport OPENAI_API_KEY=o-file\nUNRELATED=x\n');
+  chmodSync(file, 0o644);
+  assert.throws(() => loadKeys(home, {}), /can be read by others/);
+  chmodSync(file, 0o600);
+  const env: NodeJS.ProcessEnv = { OPENAI_API_KEY: 'from-shell' };
+  assert.deepEqual(loadKeys(home, env), ['ANTHROPIC_API_KEY']);
+  assert.deepEqual([env.ANTHROPIC_API_KEY, env.OPENAI_API_KEY, env.UNRELATED], ['from-file', 'from-shell', undefined]);
+  assert.deepEqual(loadKeys(mkdtempSync(join(tmpdir(), 'df-nokeys-')), {}), []);
+});
+
+test('shouldShipAKeyTemplateWhoseToolsAllTakeKeysAndWhoseAttackerIsNotTheBuildersVendor', () => {
+  const t = JSON.parse(readFileSync(new URL('../settings/tools.keys.json', import.meta.url), 'utf8'));
+  for (const role of Object.values<{ tool: string }[]>(t.roles)) for (const p of role) {
+    assert.equal(t.auth[p.tool], 'key', p.tool);
+    assert.notEqual(p.tool, 'agy');
+  }
+  const builders = new Set(t.roles.builder.map((p: { vendor: string }) => p.vendor));
+  assert.ok(t.roles.attacker.every((p: { vendor: string }) => !builders.has(p.vendor)), 'the attacker must be allowed after any builder');
+  assert.ok(t.egress.includes('api.anthropic.com'));
+});
+
+import { redact } from '../src/adapters/docker.ts';
+
+test('shouldReplaceAKeysValueInOutputButLeaveShortOrUnnamedValuesAlone', () => {
+  const env = { OPENAI_API_KEY: 'sk-abcdef123456', SHORT: 'abc', OTHER: 'unrelated-value' };
+  assert.equal(redact('Incorrect API key provided: sk-abcdef123456.', ['OPENAI_API_KEY'], env), 'Incorrect API key provided: [OPENAI_API_KEY].');
+  assert.equal(redact('abc unrelated-value', ['SHORT'], env), 'abc unrelated-value'); // too short to be worth hiding: it would mangle text
+  assert.equal(redact('x', undefined, env), 'x');
+});

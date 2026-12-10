@@ -8,7 +8,8 @@ export interface Pick { tool: ToolName; model: string; vendor: string }
 export interface Attempt { tool: ToolName; model: string; ms: number; error?: string; answer?: string } // answer: only when rejected
 export interface AgentDeps {
   run: RunContainer;
-  home: (tool: ToolName) => { path: string; dispose: () => void };
+  /** secretEnv: keys to pass in by name. missing: the tool is set to use a key and cannot (say why). */
+  home: (tool: ToolName) => { path: string; dispose: () => void; secretEnv?: string[]; missing?: string };
   picks: Pick[];
   say?: (message: string) => void; // progress, as each attempt starts and ends
 }
@@ -36,6 +37,7 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
     let rejected = ''; // why this tool's last answer was unusable: without it the retry repeats the mistake
     for (let tries = 0; tries < 2 && attempts.length < max; tries++) {
       const home = deps.home(tool);
+      if (home.missing) { home.dispose(); reason = `${tool}: ${home.missing}`; break; }
       let result;
       deps.say?.(`${req.role} started: ${tool} ${model}`);
       try {
@@ -45,7 +47,7 @@ export async function runRole<T>(deps: AgentDeps, req: RoleRequest<T>): Promise<
           mounts: [...req.mounts, { host: home.path, path: '/home/agent', readOnly: false }],
           workdir: req.workdir,
           timeoutMs: req.timeoutMs,
-          network: AGENT_NETWORK, env: AGENT_ENV,
+          network: AGENT_NETWORK, env: AGENT_ENV, ...(home.secretEnv?.length ? { secretEnv: home.secretEnv } : {}),
         });
       } finally {
         home.dispose();

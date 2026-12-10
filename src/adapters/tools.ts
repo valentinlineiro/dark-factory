@@ -80,8 +80,32 @@ function putAwayWhenTerminated(): void {
   });
 }
 
-/** A copy of the tool's login for one run. */
-export function prepareHome(root: string, tool: ToolName): { path: string; dispose: () => void } {
+/** Host variables each tool reads its key from. agy has no key mode: Antigravity signs in with an account. */
+export const KEY_ENV: Record<ToolName, string[]> = {
+  claude: ['ANTHROPIC_API_KEY'],
+  agy: [],
+  // opencode reads whichever provider's key its model names: OpenCode, Anthropic, OpenAI, Google, OpenRouter.
+  opencode: ['OPENCODE_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENROUTER_API_KEY'],
+};
+export type Auth = 'login' | 'key';
+
+/** Which of the tool's key variables are set, or why none can be used. */
+export function keyUse(tool: ToolName, env: NodeJS.ProcessEnv): { secretEnv: string[]; missing?: string } {
+  if (!KEY_ENV[tool].length) return { secretEnv: [], missing: `${tool} has no API-key mode: set its auth to "login"` };
+  const secretEnv = KEY_ENV[tool].filter((name) => env[name]);
+  return secretEnv.length ? { secretEnv } : { secretEnv, missing: `no key: set ${KEY_ENV[tool].join(' or ')}` };
+}
+
+/** What one run of a tool starts with: a copy of its login, or, in key mode, an empty home and the key by name. */
+export function prepareHome(root: string, tool: ToolName, auth: Auth = 'login', env: NodeJS.ProcessEnv = process.env):
+  { path: string; dispose: () => void; secretEnv?: string[]; missing?: string } {
+  if (auth === 'key') {
+    const path = mkdtempSync(join(tmpdir(), `df-home-${tool}-`));
+    putAwayWhenTerminated();
+    const dispose = () => { live.delete(path); rmSync(path, { recursive: true, force: true }); };
+    live.set(path, dispose);
+    return { path, dispose, ...keyUse(tool, env) };
+  }
   const login = join(root, 'logins', tool);
   mkdirSync(login, { recursive: true });
   const path = mkdtempSync(join(tmpdir(), `df-home-${tool}-`));

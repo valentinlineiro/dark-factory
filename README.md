@@ -19,6 +19,29 @@ It refuses while a run is being worked on, or when the new home already has file
 (`<home>/projects/<name>.json`) may say `"repo": "~/code/app"`; without it the repository is the folder `<name>`
 beside the checkout. Upgrading is then `git pull`.
 
+## API keys instead of logins
+
+By default each tool signs in with an account (`scripts/login.sh`), and a copy of that login goes into every agent
+container. To use pay-per-token API keys instead, which does not put a subscription behind an unattended pipeline,
+start from `settings/tools.keys.json`: copy it to `<home>/settings/tools.json`. It sets `"auth": {"claude": "key",
+"opencode": "key"}`, and its roles use Claude for the definer, judge and attacker and OpenCode for the builder
+(`google/gemini-4-hydrogen`, then `openai/gpt-5`).
+
+- **Where the keys go.** Export `ANTHROPIC_API_KEY`, and for OpenCode the key of the provider whose model you
+  use (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENCODE_API_KEY`, `OPENROUTER_API_KEY`), or put `NAME=value` lines in
+  `<home>/keys.env`, which must be private to you (`chmod 600`) or the factory refuses it. A key already in the
+  environment wins over the file.
+- **How they travel.** Into agent containers only, by name: the value is never on a command line. A keyed tool gets
+  an empty home, no login. Any output that quotes a key's value has it replaced before it is logged.
+- **Two vendors are needed.** The attacker may not be the builder's vendor. With Claude as judge and attacker, the
+  builder must be another provider, as in the template.
+- **`agy` has no key mode**: Antigravity signs in with an account, so a keyed setup does not use it.
+- **Limit what a key can spend**: set a budget on the provider's account. The builder can read its own environment,
+  as it could read a copied login, and the egress list only keeps it from sending the key anywhere else.
+- `doctor` says plainly which key is missing, and which providers reject the ones given. The template's models and
+  its egress hosts (`api.anthropic.com`, `generativelanguage.googleapis.com`, `api.openai.com`) were checked only
+  with invalid keys: each provider answered through the proxy and refused the key.
+
 ## Setup
 
     scripts/build-image.sh          # again after an agent CLI updates

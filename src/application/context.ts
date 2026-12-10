@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from '
 import { join } from 'node:path';
 import { log, readOutput, saveState } from '../adapters/store.ts';
 import { type RunContainer } from '../adapters/docker.ts';
+import type { Auth, ToolName } from '../adapters/tools.ts';
 import { parseCriteria } from '../domain/criteria.ts';
 import { charge, limitReached, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
@@ -12,7 +13,7 @@ import { kindNote, type Project, type VerifyDeps } from './verify.ts';
 
 /** The checkout: prompts and the like. The user's data is `deps.root`. */
 const code = new URL('../../', import.meta.url).pathname;
-export interface Settings { limits: Limits & { stepMinutes: number; builderMinutes?: number; shipAgentRuns?: number; memoryGb?: number; minFreeGb?: number }; roles: Record<Role, Pick[]>; egress: string[] }
+export interface Settings { limits: Limits & { stepMinutes: number; builderMinutes?: number; shipAgentRuns?: number; memoryGb?: number; minFreeGb?: number }; roles: Record<Role, Pick[]>; egress: string[]; auth?: Partial<Record<ToolName, Auth>> }
 export interface Deps {
   root: string; settings: Settings; run: RunContainer; remove: (name: string) => void;
   home: AgentDeps['home']; say: (message: string) => void;

@@ -7,6 +7,7 @@ import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer
 import { ensureRoom, prune } from './adapters/prune.ts';
 import { factoryHome, migrate, settingsFile } from './adapters/home.ts';
 import { prepareHome } from './adapters/tools.ts';
+import { loadKeys } from './adapters/keys.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
 import { readRecord, summary } from './adapters/record.ts';
 import { popup, printable } from './adapters/notify.ts';
@@ -57,10 +58,11 @@ async function main(): Promise<void> {
     return void console.log(`Moved to ${to}: ${moved.join(', ')}.\nThe factory uses it from now on (set FACTORY_HOME to keep it elsewhere). The checkout's own project files can stay as examples.`);
   }
   const settings = JSON.parse(readFileSync(settingsFile(code, root), 'utf8'));
+  loadKeys(root); // keys.env, for tools set to "key"
   // Every container gets a memory cap, so a runaway build is killed instead of the machine.
   const runContainer: RunContainer = (req) => unlimited({ memory: `${settings.limits.memoryGb ?? 6}g`, ...req });
   const deps: Deps = {
-    root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool),
+    root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
     say: (message) => console.log(printable(message)),
     notify: popup,
     checkShip,
