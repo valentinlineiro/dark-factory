@@ -15,6 +15,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  # The page: its tests (jsdom, no browser) and a production build, which catches type errors the tests do not.
+  ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: ui/package-lock.json }
+      - run: npm ci
+      - run: npm test -- --watch=false
+      - run: npm run build
+
   # The container paths the unit tests fake: memory cap, dropped capabilities, the api runner, the egress proxy.
   smoke:
     runs-on: ubuntu-latest
