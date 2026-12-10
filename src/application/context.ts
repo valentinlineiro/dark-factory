@@ -7,7 +7,7 @@ import { parseCriteria } from '../domain/criteria.ts';
 import { charge, limitReached, step, type Event, type Limits, type Role, type RunState } from '../domain/run.ts';
 import { runRole, type AgentDeps, type Attempt, type Pick } from './agent.ts';
 import type { Remote } from '../adapters/github.ts';
-import { type Project, type VerifyDeps } from './verify.ts';
+import { kindNote, type Project, type VerifyDeps } from './verify.ts';
 
 
 export interface Settings { limits: Limits & { stepMinutes: number; builderMinutes?: number; shipAgentRuns?: number }; roles: Record<Role, Pick[]>; egress: string[] }
@@ -33,7 +33,7 @@ export const reporter = (deps: Deps, dir: string) => (message: string): void => 
   try { appendFileSync(join(dir, 'progress.log'), `${line}\n`); } catch { /* progress never stops a run */ }
 };
 export const project = (dir: string): Project => JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
-export const criteria = (dir: string, from: string) => parseCriteria(JSON.parse(readOutput(join(dir, from), 'criteria.json')));
+export const criteria = (dir: string, from: string) => parseCriteria(JSON.parse(readOutput(join(dir, from), 'criteria.json')), { judged: project(dir).kind !== 'api' });
 
 /** Applies an event, saves, logs, and writes escalation.md when the run stops to ask. */
 export function apply(dir: string, state: RunState, event: Event): RunState {
@@ -95,6 +95,6 @@ export const testNote = (dir: string) => {
 export const prompt = (deps: Deps, dir: string, role: string, state: RunState) => [
   readFileSync(join(deps.root, 'prompts', `${role}.md`), 'utf8'),
   `Goal: ${state.goal}`,
-  ...(role === 'definer' ? testNote(dir) : []),
+  ...(role === 'definer' ? [...kindNote(project(dir)), ...testNote(dir)] : []),
   ...(state.note ? [`Since the last attempt:\n${state.note}`] : []),
 ].join('\n\n');

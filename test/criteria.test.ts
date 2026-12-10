@@ -89,3 +89,8 @@ test('shouldRefuseABugWhenTheTestTitleIsGenerated', () => {
   assert.match(bugError([one], ['for (const t of ts) test(`plays ${t}`, f)'])!, /written out/);
   assert.match(bugError([one], ["for (const t of ts) test('plays ' + t, f)"])!, /written out/);
 });
+
+test('shouldRefuseAJudgedCriterionWhenTheProjectHasNothingToLookAt', () => {
+  assert.throws(() => parseCriteria([judged], { judged: false }), /nothing to look at/);
+  assert.equal(parseCriteria([{ id: 1, kind: 'test', text: 't', testTitle: 'x' }], { judged: false }).length, 1);
+});

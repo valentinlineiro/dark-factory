@@ -25,7 +25,7 @@ const criteria: Criterion[] = [
 
 function setup(over: { count?: string; title?: string; shot?: boolean; picks?: Pick[]; config?: boolean; judge?: string; only?: Criterion[];
   /** A test no criterion names that fails, a test file that does not load, and a link among the shots. */
-  stray?: 'unexpected' | 'skipped'; loadError?: boolean; link?: boolean; cpus?: number; redCheck?: boolean; sideBySide?: boolean; viewports?: string[] } = {}) {
+  stray?: 'unexpected' | 'skipped'; loadError?: boolean; link?: boolean; cpus?: number; redCheck?: boolean; sideBySide?: boolean; viewports?: string[]; kind?: 'api' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'df-'));
   const source = join(dir, 'source'), work = join(dir, 'work');
   mkdirSync(source);
@@ -75,7 +75,7 @@ function setup(over: { count?: string; title?: string; shot?: boolean; picks?: P
   const state = { ...newRun('r1', 'goal', source, base, { builds: 3, agentRuns: 12, hours: 4 }),
     phase: 'verifying' as const, commit: git(work, 'rev-parse', 'HEAD'), builderVendor: 'anthropic' };
   const go = async () => {
-    const out = await verify(deps, dir, state, { ...project, cpus: over.cpus, sideBySide: over.sideBySide, viewports: over.viewports }, over.only ?? criteria);
+    const out = await verify(deps, dir, state, { ...project, cpus: over.cpus, sideBySide: over.sideBySide, viewports: over.viewports, kind: over.kind }, over.only ?? criteria);
     assert.ok('results' in out || 'noTool' in out);
     return out;
   };
@@ -244,4 +244,10 @@ test('shouldAskForTheScreenSizesTheProjectListsAndIpadAndPhoneOtherwise', async 
     return s.calls.find((c) => c.name.endsWith('-e2e'))!.env!.VIEWPORTS;
   };
   assert.deepEqual([await asked({}), await asked({ viewports: ['desktop'] })], ['ipad phone', 'desktop']);
+});
+
+test('shouldRunAnApiProjectsTestsOnceWithNoScreenSize', async () => {
+  const s = setup({ kind: 'api', viewports: undefined });
+  await s.go();
+  assert.equal(s.calls.find((c) => c.name.endsWith('-e2e'))!.env!.VIEWPORTS, 'api');
 });

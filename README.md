@@ -26,6 +26,9 @@ Set `"cpus"` there to the processor count of the machine that gates your deploy:
 that many, so tests that only fail on a smaller machine fail here first.
 `"viewports"` lists the screen sizes the tests run at (default `["ipad", "phone"]`; also `phone-portrait`,
 `ipad-portrait`, `desktop`, all WebKit). A test passes only if it passes on every one listed.
+`"kind": "api"` makes the project an API: tests use only Playwright's `request` fixture (no browser), run once,
+and every criterion is a test (no screenshots, nothing judged by eye). The definer, fixer and attacker are told so
+(`prompts/api.md`). Give it `serve` and `url` like any project; the rest of the pipeline is the same.
 `"sideBySide": true` runs the screen sizes at once. They then share the machine, so leave it off
 where tests depend on timing until a trial shows they hold up.
 

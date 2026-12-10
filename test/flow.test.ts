@@ -33,7 +33,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   /** The size the definer answers, the test file it writes, and one it names like an attack test. */
   size?: string; spec?: string; plantsAttack?: boolean;
   /** The builder commits on its first this many runs only; noHead: its commit cannot be read. */
-  commits?: number; noHead?: boolean; builderMinutes?: number; testNote?: string; unearned?: boolean } = {}) {
+  commits?: number; noHead?: boolean; builderMinutes?: number; testNote?: string; unearned?: boolean; kind?: 'api' } = {}) {
   let kills = over.killedFixing ? 1 : 0;
   let reviews = 0;
   const ships = over.confidence !== undefined;
@@ -47,6 +47,7 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
   writeFileSync(join(root, 'projects/app.json'), JSON.stringify({
     install: 'true', checks: [{ cmd: 'npm test' }], serve: 'serve', url: 'http://localhost:1', testFiles: ['.spec.ts'], configFiles: [],
     ...(over.testNote ? { testNote: over.testNote } : {}),
+    ...(over.kind ? { kind: over.kind } : {}),
     ...(ships ? { ship: { branch: 'main', workflow: 'deploy.yml' } } : {}) }));
   const repo = join(root, 'app');
   mkdirSync(repo);
@@ -252,6 +253,13 @@ test('shouldRejectDoneWhenACriterionNamesATestThatDoesNotExist', async () => {
   const dir = await create(s);
   assert.equal(loadState(dir).phase, 'escalated');
   assert.match(loadState(dir).escalation!.question, /no test titled "works"/);
+});
+
+test('shouldTellTheDefinerTheProjectIsAnApiOnlyWhenItIs', async () => {
+  const s = setup({ kind: 'api' });
+  await create(s);
+  assert.match(prompts(s, 'definer')[0], /This project is an API, not a web app/);
+  assert.doesNotMatch(prompts(setup(), 'definer')[0] ?? '', /an API, not a web app/);
 });
 
 const prompts = (s: ReturnType<typeof setup>, role: string) =>

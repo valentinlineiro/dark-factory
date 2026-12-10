@@ -16,6 +16,8 @@ export interface Project {
   cpus?: number;
   /** What whoever writes this project's tests must know that the repository does not say, such as how to sign in. */
   testNote?: string;
+  /** 'api': tests make HTTP calls with no browser, run once, no screenshots. Default: a web app. */
+  kind?: 'web' | 'api';
   /** Screen sizes the tests run at, from image/playwright.config.ts. Default: ipad and phone. */
   viewports?: string[];
   /** The screen sizes' tests run at once. */
@@ -33,7 +35,10 @@ export type VerifyOutcome =
   | { noTool: string; attempts: Attempt[] };
 
 const factory = new URL('../../', import.meta.url).pathname;
-export const viewportsOf = (project: Project) => project.viewports ?? ['ipad', 'phone'];
+export const viewportsOf = (project: Project) => project.viewports ?? (project.kind === 'api' ? ['api'] : ['ipad', 'phone']);
+/** Extra instructions for the roles that write tests, when the project is not a web app. */
+export const kindNote = (project: Project) =>
+  project.kind === 'api' ? [readFileSync(join(factory, 'prompts/api.md'), 'utf8')] : [];
 /** Files the project says its checks depend on. */
 export const isConfig = (path: string, project: Project) => project.configFiles.some((pattern) =>
   new RegExp(`(^|/)${pattern.replaceAll('.', '\\.').replaceAll('*', '[^/]*')}$`).test(path));

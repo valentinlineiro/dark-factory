@@ -8,6 +8,7 @@ import { InvalidOutput, bugError, parseDefiner, parseSize } from '../domain/crit
 import { limitReached, type RunState } from '../domain/run.ts';
 import { rehearse } from './rehearse.ts';
 import { changesTests, missingTitle, proposalError, testSources, testsDiff, weakened } from './suspect.ts';
+import { kindNote } from './verify.ts';
 import { agent, apply, charged, criteria, fresh, gaveUp, project, prompt, reporter, sha, testNote, verifyDeps, type Deps } from './context.ts';
 
 const SEND_BACKS = 2; // faulty tests go back to the definer this often, then to the user
@@ -87,7 +88,7 @@ export async function fixing(deps: Deps, dir: string, state: RunState): Promise<
   const report = join(dir, 'report.txt');
   const asked = [
     readFileSync(join(deps.root, 'prompts/fixer.md'), 'utf8'), `Goal: ${state.goal}`,
-    ...testNote(dir),
+    ...kindNote(project(dir)), ...testNote(dir),
     `Why a test is suspected:\n${state.fault}`,
     ...(existsSync(report) ? [`Latest check report:\n${readFileSync(report, 'utf8')}`] : []),
   ].join('\n\n');

@@ -14,6 +14,7 @@ module.exports = {
     { name: 'phone', use: { ...devices['iPhone 13 landscape'] } },
     { name: 'phone-portrait', use: { ...devices['iPhone 13'] } },
     { name: 'ipad-portrait', use: { ...devices['iPad (gen 7)'] } },
+    { name: 'api' }, // no browser: tests use only the request fixture
     { name: 'desktop', use: { ...devices['Desktop Safari'] } },
   ],
 };

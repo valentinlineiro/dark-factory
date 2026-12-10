@@ -9,7 +9,7 @@ import { addressedToReviewer } from '../domain/guard.ts';
 import type { Event, RunState } from '../domain/run.ts';
 import { parseAttack, parseConfidence, parseRulings, protectedChanges, type AttackTest, type Ruling } from '../domain/ship.ts';
 import { runRole, type Attempt, type Pick } from './agent.ts';
-import { isConfig, statusesOf, viewportsOf, withApp, type Project, type VerifyDeps } from './verify.ts';
+import { isConfig, kindNote, statusesOf, viewportsOf, withApp, type Project, type VerifyDeps } from './verify.ts';
 
 export type AttackDeps = VerifyDeps & { attackerPicks: Pick[] };
 type Attacked = Extract<Event, { type: 'attacked' }>;
@@ -87,7 +87,7 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
     const result = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: role === 'judge' ? deps.judgePicks : deps.attackerPicks }, {
       runId: state.id, role, workdir: '/view', mounts: [{ host: view, path: '/view', readOnly: true }], images: [],
       prompt: [readFileSync(join(factory, 'prompts', role === 'judge' ? 'ruling.md' : 'attacker.md'), 'utf8'),
-        `Goal: ${state.goal}`, prompt].join('\n\n'),
+        `Goal: ${state.goal}`, ...(role === 'attacker' ? kindNote(project) : []), prompt].join('\n\n'),
       timeoutMs: deps.stepTimeoutMs ?? 1_800_000, excludeVendor: state.builderVendor ?? undefined,
       maxAttempts: state.maxAgentRuns - state.agentRuns - attempts.length, parse,
     });

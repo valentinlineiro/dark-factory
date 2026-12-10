@@ -16,7 +16,8 @@ const object = (v: unknown): Record<string, unknown> => {
 };
 const need = (ok: boolean, message: string) => { if (!ok) throw new InvalidOutput(message); };
 
-export function parseCriteria(json: unknown): Criterion[] {
+/** `judged: false` for a project with nothing to look at, such as an API. */
+export function parseCriteria(json: unknown, { judged = true } = {}): Criterion[] {
   need(Array.isArray(json) && json.length > 0, 'criteria must be a non-empty list');
   const ids = new Set<number>();
   return (json as unknown[]).map((raw) => {
@@ -26,6 +27,7 @@ export function parseCriteria(json: unknown): Criterion[] {
     need(text(c.text), `criterion ${c.id} has no text`);
     if (c.kind === 'test') need(text(c.testTitle), `criterion ${c.id} needs testTitle`);
     else if (c.kind === 'judged') {
+      need(judged, `criterion ${c.id} is judged, but this project has nothing to look at: make it a test`);
       need(text(c.inspect) && text(c.failsWhen), `criterion ${c.id} needs inspect and failsWhen`);
       need(Array.isArray(c.shots) && c.shots.length > 0 && c.shots.every((s) => /^[\w][\w.-]*\.png$/.test(s)),
         `criterion ${c.id} needs shots named like name.png`);
