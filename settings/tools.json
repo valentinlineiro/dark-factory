@@ -30,6 +30,11 @@
         "tool": "opencode",
         "model": "opencode/hy4-flash-free",
         "vendor": "tencent"
+      },
+      {
+        "tool": "agy",
+        "model": "gemini-4-carbon-medium",
+        "vendor": "google"
       }
     ],
     "attacker": [
