@@ -16,7 +16,9 @@ export interface Project {
   cpus?: number;
   /** What whoever writes this project's tests must know that the repository does not say, such as how to sign in. */
   testNote?: string;
-  /** The iPad and phone tests run at once. */
+  /** Screen sizes the tests run at, from image/playwright.config.ts. Default: ipad and phone. */
+  viewports?: string[];
+  /** The screen sizes' tests run at once. */
   sideBySide?: boolean;
   /** Present: the factory may merge and deploy. url is filled in when a run starts. */
   ship?: { branch: string; workflow: string; threshold?: number; protected?: string[]; url?: string; acceptSecretsExposure?: boolean };
@@ -31,7 +33,7 @@ export type VerifyOutcome =
   | { noTool: string; attempts: Attempt[] };
 
 const factory = new URL('../../', import.meta.url).pathname;
-export const viewports = ['ipad', 'phone'];
+export const viewportsOf = (project: Project) => project.viewports ?? ['ipad', 'phone'];
 /** Files the project says its checks depend on. */
 export const isConfig = (path: string, project: Project) => project.configFiles.some((pattern) =>
   new RegExp(`(^|/)${pattern.replaceAll('.', '\\.').replaceAll('*', '[^/]*')}$`).test(path));
@@ -103,7 +105,7 @@ export const statusesOf = (results: string, viewport: string, title: string): st
   (readReport(results, viewport)?.specs ?? []).filter((s) => s.title === title).map((s) => s.tests.map((t) => t.status));
 
 /** Every test that failed, on which screen size, and whatever kept tests from running at all. */
-export function failures(results: string): { failed: { viewport: string; title: string }[]; errors: string[] } {
+export function failures(results: string, viewports: string[]): { failed: { viewport: string; title: string }[]; errors: string[] } {
   const failed: { viewport: string; title: string }[] = [], errors: string[] = [];
   for (const viewport of viewports) {
     const report = readReport(results, viewport);
@@ -118,7 +120,7 @@ export function failures(results: string): { failed: { viewport: string; title: 
 /** Copy filter for folders a container wrote: a link there could lead a model to its own login. */
 export const noLinks = (path: string) => !lstatSync(path).isSymbolicLink();
 
-const playwrightPassed = (results: string, title: string) => viewports.every((viewport) => {
+const playwrightPassed = (results: string, title: string, viewports: string[]) => viewports.every((viewport) => {
   const matching = statusesOf(results, viewport, title);
   return matching.length > 0 && matching.every((tests) => tests.length > 0 && tests.every((s) => s === 'expected'));
 });
@@ -141,14 +143,14 @@ export async function withApp<T>(deps: VerifyDeps, id: string, src: string, proj
       { host: tests, path: '/checks', readOnly: true },
       { host: results, path: '/results', readOnly: false },
     ], { network: `container:${app}`, workdir: '/tmp',
-      env: { BASE_URL: project.url, ...(project.sideBySide ? { SIDE_BY_SIDE: '1' } : {}) } })) };
+      env: { BASE_URL: project.url, VIEWPORTS: viewportsOf(project).join(' '), ...(project.sideBySide ? { SIDE_BY_SIDE: '1' } : {}) } })) };
   } finally {
     deps.remove(app);
   }
 }
 
 /** Where a shot lands, as viewport/name: a name ending in a device is taken on that device only. */
-const shotPaths = (name: string) => {
+const shotPaths = (name: string, viewports: string[]) => {
   const own = viewports.filter((v) => name.endsWith(`-${v}.png`));
   return (own.length ? own : viewports).map((v) => `${v}/${name}`);
 };
@@ -159,6 +161,7 @@ const shotExists = (results: string, shot: string) => {
 };
 
 export async function verify(deps: VerifyDeps, dir: string, state: RunState, project: Project, criteria: Criterion[]): Promise<VerifyOutcome> {
+  const viewports = viewportsOf(project);
   let attempts: Attempt[] = [];
   let failedTests: string[] = [];
   const failAll = (report: string): VerifyOutcome => ({
@@ -202,10 +205,10 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   if (e2e.code !== 0 || e2e.timedOut) return failAll(`the acceptance tests could not run:\n${tail(e2e)}`);
 
   writeFileSync(join(out, 'output.txt'), `${e2e.stdout}\n${e2e.stderr}`.trim().slice(-60_000));
-  const { failed, errors } = failures(results);
+  const { failed, errors } = failures(results, viewports);
   const named = new Set(criteria.flatMap((c) => c.testTitle ?? []));
   failedTests = [...new Set([...failed.map((f) => f.title),
-    ...criteria.filter((c) => c.kind === 'test' && !playwrightPassed(results, c.testTitle!)).map((c) => c.testTitle!)])].sort();
+    ...criteria.filter((c) => c.kind === 'test' && !playwrightPassed(results, c.testTitle!, viewports)).map((c) => c.testTitle!)])].sort();
   // A failing test no criterion names, or tests that never loaded, would otherwise go unnoticed.
   const stray = [...failed.filter((f) => !named.has(f.title)).map((f) => `"${f.title}" failed on ${f.viewport}`), ...errors];
   if (stray.length) return failAll(`acceptance tests failed:\n${stray.join('\n')}\n${tail(e2e)}`);
@@ -213,11 +216,11 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   const verdicts = new Map<number, CriterionResult>();
   for (const c of criteria) {
     if (c.kind === 'test') {
-      const ok = playwrightPassed(results, c.testTitle!);
+      const ok = playwrightPassed(results, c.testTitle!, viewports);
       verdicts.set(c.id, { id: c.id, status: ok ? 'pass' : 'fail',
-        evidence: ok ? `"${c.testTitle}" passed on ${viewports.join(' and ')}` : `"${c.testTitle}" did not pass on both screen sizes` });
+        evidence: ok ? `"${c.testTitle}" passed on ${viewports.join(' and ')}` : `"${c.testTitle}" did not pass on every screen size` });
     } else {
-      const missing = c.shots!.flatMap(shotPaths).filter((shot) => !shotExists(results, shot));
+      const missing = c.shots!.flatMap((s) => shotPaths(s, viewports)).filter((shot) => !shotExists(results, shot));
       if (missing.length) verdicts.set(c.id, { id: c.id, status: 'fail', evidence: `screenshots not produced: ${missing.join(', ')}` });
     }
   }
@@ -259,7 +262,7 @@ export async function verify(deps: VerifyDeps, dir: string, state: RunState, pro
   writeFileSync(join(evidence, 'checks.txt'), `${built.output}\n${tail(e2e)}`);
   writeFileSync(join(evidence, 'changed-tests-and-config.txt'),
     [...tests.modified, ...configs, ...tests.weakened.map((l) => `WEAKENED ${l}`)].join('\n') || 'none');
-  const images = [...new Set(judged.flatMap((c) => c.shots!.flatMap(shotPaths)))].map((shot) => `/evidence/shots/${shot}`);
+  const images = [...new Set(judged.flatMap((c) => c.shots!.flatMap((s) => shotPaths(s, viewports))))].map((shot) => `/evidence/shots/${shot}`);
   const prompt = [
     readFileSync(join(factory, 'prompts/judge.md'), 'utf8'),
     `Goal: ${state.goal}`,

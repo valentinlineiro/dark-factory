@@ -8,7 +8,7 @@ import { hashTree, readOutput } from '../adapters/store.ts';
 import { bugError, parseCriteria, parseSuspects, type Criterion, type Suspect } from '../domain/criteria.ts';
 import type { RunState } from '../domain/run.ts';
 import { runRole, type Attempt } from './agent.ts';
-import { failures, noLinks, viewports, withApp, type Project, type VerifyDeps } from './verify.ts';
+import { failures, noLinks, viewportsOf, withApp, type Project, type VerifyDeps } from './verify.ts';
 
 const factory = new URL('../../', import.meta.url).pathname;
 const fresh = (path: string) => { rmSync(path, { recursive: true, force: true }); mkdirSync(path, { recursive: true }); return path; };
@@ -20,7 +20,7 @@ export function repeated(entries: any[], commit: string, failedTests: string[], 
   return failedTests.filter((title) => before.includes(title) && !judged.has(title));
 }
 
-export async function suspect(deps: VerifyDeps, dir: string, state: RunState, titles: string[]):
+export async function suspect(deps: VerifyDeps, dir: string, state: RunState, titles: string[], project: Project):
   Promise<{ verdicts: Suspect[]; attempts: Attempt[] }> {
   const out = fresh(join(dir, 'out/suspect'));
   const view = fresh(join(out, 'view'));
@@ -34,7 +34,7 @@ export async function suspect(deps: VerifyDeps, dir: string, state: RunState, ti
     ['out/rehearsal/view/output.txt', 'output.txt'], ['out/rehearsal/view/shots', 'shots']];
   for (const [from, to] of rehearsed)
     if (existsSync(join(dir, from))) cpSync(join(dir, from), join(view, 'today', to), { recursive: true, filter: noLinks });
-  const listed = (folder: string) => viewports.flatMap((v) => existsSync(join(view, folder, v))
+  const listed = (folder: string) => viewportsOf(project).flatMap((v) => existsSync(join(view, folder, v))
     ? readdirSync(join(view, folder, v)).map((name) => `/view/${folder}/${v}/${name}`) : []);
   const images = listed('shots'), today = listed('today/shots');
   const judged = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: deps.judgePicks }, {
@@ -92,7 +92,7 @@ export async function weakened(deps: VerifyDeps, dir: string, id: string, projec
   const onTodaysCode = async (name: string, tests: string) => {
     const results = fresh(join(dir, 'out/fixer', name));
     const ran = await withApp(deps, id, join(dir, 'out/baseline/src'), project, (run) => run(tests, results));
-    return 'value' in ran && ran.value.code === 0 && !ran.value.timedOut ? failures(results) : null;
+    return 'value' in ran && ran.value.code === 0 && !ran.value.timedOut ? failures(results, viewportsOf(project)) : null;
   };
   const before = await onTodaysCode('locked-results', join(dir, 'frozen/tests'));
   const after = await onTodaysCode('proposed-results', join(out, 'tests'));

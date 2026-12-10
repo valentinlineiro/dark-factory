@@ -9,7 +9,7 @@ The repository is at /src (read-only). Write your files into /done:
   {"id":1,"kind":"test","text":"...","testTitle":"exact Playwright test title"}
   {"id":2,"kind":"judged","text":"...","inspect":"what to look at","failsWhen":"what counts as failing","shots":["name.png"]}
 - tests/*.spec.ts: Playwright tests importing from '@playwright/test', using relative URLs.
-  They run in WebKit at iPad and phone landscape sizes against the served app, with no backend.
+  They run in WebKit at the screen sizes the project lists (by default iPad and phone landscape) against the served app, with no backend.
   Besides the data the app ships with, a test may load a small score it makes up itself, through
   the app's own file loading, when the shipped data cannot exercise a criterion. Never copy
   licensed or user scores into a test.

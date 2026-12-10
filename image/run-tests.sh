@@ -18,12 +18,13 @@ screen() {
   SHOTS="/results/shots/$1" PLAYWRIGHT_JSON_OUTPUT_NAME="/results/report-$1.json" \
     playwright test --project="$1" --reporter=list,json --output="/tmp/e2e/out-$1"
 }
+screens="${VIEWPORTS:-ipad phone}"
 if [ -n "${SIDE_BY_SIDE:-}" ]; then
   # Each screen writes to its own file, so their output is not mixed line by line.
-  for project in ipad phone; do screen "$project" > "/tmp/e2e/$project.log" 2>&1 & done
+  for project in $screens; do screen "$project" > "/tmp/e2e/$project.log" 2>&1 & done
   wait
-  cat /tmp/e2e/ipad.log /tmp/e2e/phone.log
+  for project in $screens; do cat "/tmp/e2e/$project.log"; done
 else
-  for project in ipad phone; do screen "$project"; done
+  for project in $screens; do screen "$project"; done
 fi
 exit 0

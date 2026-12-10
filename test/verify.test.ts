@@ -25,7 +25,7 @@ const criteria: Criterion[] = [
 
 function setup(over: { count?: string; title?: string; shot?: boolean; picks?: Pick[]; config?: boolean; judge?: string; only?: Criterion[];
   /** A test no criterion names that fails, a test file that does not load, and a link among the shots. */
-  stray?: 'unexpected' | 'skipped'; loadError?: boolean; link?: boolean; cpus?: number; redCheck?: boolean; sideBySide?: boolean } = {}) {
+  stray?: 'unexpected' | 'skipped'; loadError?: boolean; link?: boolean; cpus?: number; redCheck?: boolean; sideBySide?: boolean; viewports?: string[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'df-'));
   const source = join(dir, 'source'), work = join(dir, 'work');
   mkdirSync(source);
@@ -75,7 +75,7 @@ function setup(over: { count?: string; title?: string; shot?: boolean; picks?: P
   const state = { ...newRun('r1', 'goal', source, base, { builds: 3, agentRuns: 12, hours: 4 }),
     phase: 'verifying' as const, commit: git(work, 'rev-parse', 'HEAD'), builderVendor: 'anthropic' };
   const go = async () => {
-    const out = await verify(deps, dir, state, { ...project, cpus: over.cpus, sideBySide: over.sideBySide }, over.only ?? criteria);
+    const out = await verify(deps, dir, state, { ...project, cpus: over.cpus, sideBySide: over.sideBySide, viewports: over.viewports }, over.only ?? criteria);
     assert.ok('results' in out || 'noTool' in out);
     return out;
   };
@@ -235,4 +235,13 @@ test('shouldAskForBothScreensAtOnceOnlyWhenTheProjectSaysSo', async () => {
     return s.calls.find((c) => c.name.endsWith('-e2e'))!.env!.SIDE_BY_SIDE;
   };
   assert.deepEqual([await asked({}), await asked({ sideBySide: true })], [undefined, '1']);
+});
+
+test('shouldAskForTheScreenSizesTheProjectListsAndIpadAndPhoneOtherwise', async () => {
+  const asked = async (over: Parameters<typeof setup>[0]) => {
+    const s = setup(over);
+    await s.go();
+    return s.calls.find((c) => c.name.endsWith('-e2e'))!.env!.VIEWPORTS;
+  };
+  assert.deepEqual([await asked({}), await asked({ viewports: ['desktop'] })], ['ipad phone', 'desktop']);
 });

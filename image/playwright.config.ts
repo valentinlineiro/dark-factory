@@ -8,8 +8,12 @@ module.exports = {
   forbidOnly: true,
   timeout: 60_000,
   use: { baseURL: process.env.BASE_URL, ignoreHTTPSErrors: true, serviceWorkers: 'block' }, // the app under test may serve a self-signed certificate
+  // The screen sizes a project may ask for in its "viewports" setting.
   projects: [
     { name: 'ipad', use: { ...devices['iPad (gen 7) landscape'] } },
     { name: 'phone', use: { ...devices['iPhone 13 landscape'] } },
+    { name: 'phone-portrait', use: { ...devices['iPhone 13'] } },
+    { name: 'ipad-portrait', use: { ...devices['iPad (gen 7)'] } },
+    { name: 'desktop', use: { ...devices['Desktop Safari'] } },
   ],
 };

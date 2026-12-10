@@ -12,7 +12,6 @@ import type { Row, Sheet } from './sheet-types.ts';
 
 export type { Row, Sheet };
 
-const VIEWPORTS = ['ipad', 'phone'];
 const SHOTS = ['out', 'verify', 'results', 'shots'];
 
 /** A file in the run folder, or null: links and anything unreadable count as absent. */
@@ -31,7 +30,7 @@ const entries = (dir: string): any[] => (text(dir, 'log.jsonl') ?? '').split('\n
 
 /** The path of a screenshot, refusing anything that is not a regular .png reached without links. */
 export function shotPath(dir: string, viewport: string, name: string): string {
-  if (!VIEWPORTS.includes(viewport) || !/^[\w][\w.-]*\.png$/.test(name)) throw new UnsafePath(`${viewport}/${name}`);
+  if (!/^[a-z][a-z0-9-]*$/.test(viewport) || !/^[\w][\w.-]*\.png$/.test(name)) throw new UnsafePath(`${viewport}/${name}`);
   let path = dir;
   for (const part of [...SHOTS, viewport, name]) {
     path = join(path, part);
@@ -41,7 +40,8 @@ export function shotPath(dir: string, viewport: string, name: string): string {
   return path;
 }
 
-const shots = (dir: string) => VIEWPORTS.flatMap((viewport) => {
+const ls = (path: string) => { try { return readdirSync(path).sort(); } catch { return []; } };
+const shots = (dir: string) => ls(join(dir, ...SHOTS)).flatMap((viewport) => {
   try {
     return readdirSync(join(dir, ...SHOTS, viewport)).sort().flatMap((name) => {
       try { shotPath(dir, viewport, name); return [{ viewport, name }]; } catch { return []; }

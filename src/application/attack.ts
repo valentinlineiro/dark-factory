@@ -9,7 +9,7 @@ import { addressedToReviewer } from '../domain/guard.ts';
 import type { Event, RunState } from '../domain/run.ts';
 import { parseAttack, parseConfidence, parseRulings, protectedChanges, type AttackTest, type Ruling } from '../domain/ship.ts';
 import { runRole, type Attempt, type Pick } from './agent.ts';
-import { isConfig, statusesOf, viewports, withApp, type Project, type VerifyDeps } from './verify.ts';
+import { isConfig, statusesOf, viewportsOf, withApp, type Project, type VerifyDeps } from './verify.ts';
 
 export type AttackDeps = VerifyDeps & { attackerPicks: Pick[] };
 type Attacked = Extract<Event, { type: 'attacked' }>;
@@ -32,7 +32,7 @@ async function execute(deps: AttackDeps, dir: string, id: string, project: Proje
       const report = fresh(join(out, 'results', test.file));
       const r = await run(own, report);
       const sizes = r.code === 0 && !r.timedOut
-        ? viewports.map((v) => statusesOf(report, v, test.title).flat().filter((s) => s !== 'skipped')) : [];
+        ? viewportsOf(project).map((v) => statusesOf(report, v, test.title).flat().filter((s) => s !== 'skipped')) : [];
       // A failure on either size counts. A pass needs both: half a run is not a pass.
       const outcome = sizes.flat().some((s) => s !== 'expected') ? 'failed'
         : sizes.length > 0 && sizes.every((s) => s.length > 0) ? 'passed' : 'could not run';

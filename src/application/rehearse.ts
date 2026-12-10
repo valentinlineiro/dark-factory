@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { parseDefects, type Criterion } from '../domain/criteria.ts';
 import { limitReached, type RunState } from '../domain/run.ts';
 import { runRole, type Attempt } from './agent.ts';
-import { noLinks, statusesOf, viewports, withApp, type Project, type VerifyDeps } from './verify.ts';
+import { noLinks, statusesOf, viewportsOf, withApp, type Project, type VerifyDeps } from './verify.ts';
 
 export interface Rehearsal { summary: string; defects: string[]; attempts: Attempt[] }
 
@@ -25,6 +25,7 @@ export async function rehearse(deps: VerifyDeps, dir: string, state: RunState, p
   if (ran.value.code !== 0 || ran.value.timedOut) return notChecked('', 'the tests could not run on today\'s code');
   const output = `${ran.value.stdout}\n${ran.value.stderr}`.trim().slice(-60_000); // both screen sizes, not only the last
 
+  const viewports = viewportsOf(project);
   const passing = tests.filter((c) => viewports.every((v) => {
     const found = statusesOf(results, v, c.testTitle!).flat();
     return found.length > 0 && found.every((s) => s === 'expected');

@@ -63,7 +63,7 @@ export async function check(deps: Deps, dir: string, state: RunState): Promise<R
     return apply(dir, after, verified);
 
   const asked = Date.now();
-  const { verdicts, attempts } = await suspect(verifyDeps(deps, dir), dir, after, candidates);
+  const { verdicts, attempts } = await suspect(verifyDeps(deps, dir), dir, after, candidates, project(dir));
   const looked = charged(dir, after, 'judge', attempts, Date.now() - asked);
   log(dir, { kind: 'suspect', version, titles: candidates, verdicts });
   const fault = verdicts.filter((v) => v.fault === 'test').map((v) => `"${v.title}": ${v.why}`).join('\n');

@@ -55,3 +55,8 @@ test('shouldKeepTheOtherScreensReportAndOutputWhenOneCrashes', () => {
   assert.match(r.stdout, /phone overlapped/);
   assert.deepEqual(r.reports, ['report-phone.json']);
 });
+
+test('shouldRunOnlyTheScreensTheProjectListsWhenItListsThem', () => {
+  const r = runScript({ VIEWPORTS: 'desktop phone-portrait' });
+  assert.deepEqual(r.reports, ['report-desktop.json', 'report-phone-portrait.json']);
+});

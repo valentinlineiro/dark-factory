@@ -24,7 +24,9 @@ builder tool goes on in the same workspace.
 Each target repository needs `projects/<folder name>.json` (see `projects/piano-coach.json`).
 Set `"cpus"` there to the processor count of the machine that gates your deploy: install and checks get
 that many, so tests that only fail on a smaller machine fail here first.
-`"sideBySide": true` runs the iPad and phone tests at once. They then share the machine, so leave it off
+`"viewports"` lists the screen sizes the tests run at (default `["ipad", "phone"]`; also `phone-portrait`,
+`ipad-portrait`, `desktop`, all WebKit). A test passes only if it passes on every one listed.
+`"sideBySide": true` runs the screen sizes at once. They then share the machine, so leave it off
 where tests depend on timing until a trial shows they hold up.
 
 ## Use
