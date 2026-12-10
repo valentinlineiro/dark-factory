@@ -7,7 +7,8 @@
   },
   "scripts": {
     "test": "node --test 'test/**/*.test.ts'",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "smoke": "node --test --test-timeout=300000 'smoke/**/*.smoke.ts'"
   },
   "bin": {
     "factory": "./src/cli.ts"

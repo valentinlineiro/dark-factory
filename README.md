@@ -143,4 +143,6 @@ you are asked. Projects that have not earned it skip the extra call.
 - A rollback happens when the deploy workflow fails. A smoke test sees only what it checks, so a
   broken feature can stay live until you run `factory rollback`.
 - Shipped app code can read whatever the deployed app can read.
+- Smoke tests against the real image (Docker, the image and the internet needed): `npm run smoke`. CI (`.github/workflows/ci.yml`) runs
+  typecheck, `npm test` and the smoke tests on every push and pull request.
 - Tests: `npm test`; types: `npm install` once, then `npm run typecheck`; the page's tests: `npm --prefix ui test -- --watch=false`.

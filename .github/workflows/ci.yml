@@ -1,0 +1,32 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  # The container paths the unit tests fake: memory cap, dropped capabilities, the api runner, the egress proxy.
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      # The image copies the agent CLIs from the machine that builds it; the smoke tests never run one.
+      - name: Build the image with stand-in agent CLIs
+        run: |
+          mkdir -p image/bin
+          for tool in claude agy opencode; do printf '#!/bin/sh\nexit 1\n' > "image/bin/$tool"; chmod +x "image/bin/$tool"; done
+          docker build -t dark-factory:latest image
+      - run: npm run smoke
