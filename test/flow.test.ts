@@ -107,7 +107,8 @@ function setup(over: { broken?: boolean; agentRuns?: number; crashVerifyOnce?: b
         const found = over.reviews?.[Math.min(reviews++, over.reviews.length - 1)] ?? [];
         stdout = found === 'garbled' ? 'no idea' : JSON.stringify({ defects: found });
       } else if (req.name.endsWith('-attacker')) {
-        stdout = attackerRuns++ % 2 === 0
+        attackerRuns++;
+        stdout = req.argv.join(' ').includes('Round 1: write the attack tests.')
           ? JSON.stringify({ tests: [{ file: 'x.spec.ts', title: 'later', code: "test('later', () => {})" }] })
           : JSON.stringify({ confidence: over.confidence, unchecked: [], concerns: ['page two untried'] });
       } else if (req.name.endsWith('-builder')) {

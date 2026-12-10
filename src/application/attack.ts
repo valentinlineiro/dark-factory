@@ -58,7 +58,7 @@ function keep(dir: string, build: number, proven: Result[]): void {
   writeFileSync(join(dir, 'frozen.json'), JSON.stringify(hashTree(join(dir, 'frozen'))));
 }
 
-export async function attack(deps: AttackDeps, dir: string, state: RunState, project: Project, extraProtected: string[]): Promise<AttackOutcome> {
+export async function attack(deps: AttackDeps, dir: string, state: RunState, project: Project, extraProtected: string[], secondOpinion = false): Promise<AttackOutcome> {
   const bare = join(dir, 'host.git');
   const changed = changes(bare, state.baseCommit, state.commit!);
   // Edited tests are the judge's call (criterion 0). Changed config always goes to the user.
@@ -83,8 +83,8 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
   for (const file of readdirSync(join(dir, 'frozen'))) cpSync(join(dir, 'frozen', file), join(view, file), { recursive: true });
   writeFileSync(join(view, 'diff.patch'), diff(bare, state.baseCommit, state.commit!));
 
-  const ask = async <T>(role: 'attacker' | 'judge', prompt: string, parse: (v: unknown) => T) => {
-    const result = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: role === 'judge' ? deps.judgePicks : deps.attackerPicks }, {
+  const ask = async <T>(role: 'attacker' | 'judge', prompt: string, parse: (v: unknown) => T, picks?: Pick[]) => {
+    const result = await runRole({ run: deps.run, home: deps.home, say: deps.say, picks: picks ?? (role === 'judge' ? deps.judgePicks : deps.attackerPicks) }, {
       runId: state.id, role, workdir: '/view', mounts: [{ host: view, path: '/view', readOnly: true }], images: [],
       prompt: [readFileSync(join(factory, 'prompts', role === 'judge' ? 'ruling.md' : 'attacker.md'), 'utf8'),
         `Goal: ${state.goal}`, ...(role === 'attacker' ? kindNote(project) : []), prompt].join('\n\n'),
@@ -138,12 +138,22 @@ export async function attack(deps: AttackDeps, dir: string, state: RunState, pro
 
   const rated = await ask('attacker', `Round 2: your tests have run.\n${table}\nGive your confidence.`, parseConfidence);
   if (!rated.ok) return { noTool: rated.reason, attempts };
-  const { confidence, unchecked, concerns } = rated.value;
+  const { unchecked, concerns } = rated.value;
+  let { confidence } = rated.value;
   const unsure = failed.some((t) => rulings[t.file] === 'unsure');
+  // About to ship without a person: a second rater, from the judge's tools and fresh to the work, can only lower it.
+  let second = '';
+  if (secondOpinion && !unsure && confidence !== null && state.threshold !== null && confidence >= state.threshold) {
+    const again = await ask('attacker', `Round 2: another reviewer wrote the tests and they have run.\n${table}\nGive your confidence.`,
+      parseConfidence, deps.judgePicks);
+    if (again.ok) { second = `Second opinion: ${again.value.confidence ?? 'none'} (first ${confidence}); the lower counts.`;
+      confidence = again.value.confidence === null ? null : Math.min(confidence, again.value.confidence); }
+    else { second = `Second opinion unavailable (${again.reason}), so no confidence is given.`; confidence = null; }
+  }
   return done({
     attacked: survived,
     confidence: unsure ? null : confidence,
-    notes: [tests,
+    notes: [tests, ...(second ? [second] : []),
       ...(unsure ? [`The judge could not tell whether a failure is real (the attacker said ${confidence ?? 'nothing'}).`] : []),
       ...(unchecked.length ? [`Not checked: ${unchecked.join('; ')}`] : []),
       ...(concerns.length ? [`Concerns: ${concerns.join('; ')}`] : []),

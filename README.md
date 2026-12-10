@@ -118,6 +118,9 @@ is recorded as unknown. The threshold is yours to change.
 Unattended shipping is earned: until three of the project's changes shipped at or above the threshold have a
 `yes` verdict, and none at or above it was rolled back or answered `no`, every ship waits for you, whatever the
 confidence. Give verdicts: no verdict counts for nothing.
+Once a project has earned it, a rating at or above the threshold gets a second rating from the judge's tools, with fresh
+eyes on the same test results; the lower of the two counts, and a second rating that cannot be had counts as none, so
+you are asked. Projects that have not earned it skip the extra call.
 
 ## Known limits
 

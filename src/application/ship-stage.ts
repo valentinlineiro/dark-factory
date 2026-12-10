@@ -13,11 +13,11 @@ export async function attacking(deps: Deps, dir: string, state: RunState): Promi
   if (limit) return apply(dir, state, { type: 'limit', role: 'attacker', reason: limit });
   const started = Date.now();
   const settings = project(dir);
+  const earned = earnedAutonomy(readRecord(deps.root), basename(state.repo), state.threshold!, PROOF);
   const outcome = await attack({ ...verifyDeps(deps, dir), attackerPicks: deps.settings.roles.attacker },
-    dir, state, settings, settings.ship!.protected ?? []);
+    dir, state, settings, settings.ship!.protected ?? [], earned);
   const after = charged(dir, state, 'attacker', outcome.attempts, Date.now() - started);
   if ('noTool' in outcome) return apply(dir, after, gaveUp(after, 'attacker', outcome.noTool));
-  const earned = earnedAutonomy(readRecord(deps.root), basename(state.repo), state.threshold!, PROOF);
   return apply(dir, after, { ...outcome.event, earned });
 }
 
