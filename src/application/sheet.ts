@@ -1,6 +1,6 @@
 // A run folder as the page shows it. Reads only; nothing is filled in that the run did not record.
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { holder } from '../adapters/lock.ts';
 import { loadState, readOutput, runDir, UnsafePath } from '../adapters/store.ts';

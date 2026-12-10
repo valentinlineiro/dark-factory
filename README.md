@@ -130,4 +130,4 @@ confidence. Give verdicts: no verdict counts for nothing.
 - A rollback happens when the deploy workflow fails. A smoke test sees only what it checks, so a
   broken feature can stay live until you run `factory rollback`.
 - Shipped app code can read whatever the deployed app can read.
-- Tests: `npm test`; the page's: `npm --prefix ui test -- --watch=false`.
+- Tests: `npm test`; types: `npm install` once, then `npm run typecheck`; the page's tests: `npm --prefix ui test -- --watch=false`.

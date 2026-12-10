@@ -6,3 +6,4 @@ records/
 ui/node_modules/
 ui/dist/
 ui/.angular/
+node_modules/

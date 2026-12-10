@@ -1,6 +1,5 @@
 // What every stage shares: the settings, the dependencies, applying an event, running a role.
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { log, readOutput, saveState } from '../adapters/store.ts';
 import { type RunContainer } from '../adapters/docker.ts';
@@ -21,7 +20,7 @@ export interface Deps {
 }
 
 
-export const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+export { sha } from '../adapters/store.ts';
 export const fresh = (path: string) => { rmSync(path, { recursive: true, force: true }); mkdirSync(path, { recursive: true }); return path; };
 export const stepMs = (deps: Deps) => deps.settings.limits.stepMinutes * 60_000;
 export const verifyDeps = (deps: Deps, dir: string): VerifyDeps => ({ run: deps.run, remove: deps.remove, home: deps.home,

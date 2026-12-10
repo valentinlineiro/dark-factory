@@ -1,5 +1,5 @@
 // The run folder. Anything a container wrote is read through the safe readers.
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import type { RunState } from '../domain/run.ts';
@@ -62,10 +62,40 @@ export function hashTree(dir: string): Record<string, string> {
     for (const entry of readdirSync(join(dir, relative), { withFileTypes: true })) {
       const child = relative ? `${relative}/${entry.name}` : entry.name;
       if (entry.isDirectory()) walk(child);
-      else if (entry.isFile()) hashes[child] = createHash('sha256').update(readFileSync(join(dir, child))).digest('hex');
+      else if (entry.isFile()) hashes[child] = sha(join(dir, child));
       else throw new UnsafePath(`not a regular file: ${child}`);
     }
   };
   walk('');
   return hashes;
+}
+
+export const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+// The run folder's own files, so the steps that drive a run never touch the disk themselves.
+const read = (dir: string, name: string) => readFileSync(join(dir, name), 'utf8');
+export const runExists = (dir: string) => existsSync(dir);
+export const makeRunDir = (dir: string) => { mkdirSync(dir, { recursive: true }); };
+export const hasState = (dir: string) => existsSync(join(dir, 'state.json'));
+export const readEscalation = (dir: string) => read(dir, 'escalation.md');
+/** What the rehearsal found, or '' when there is none. */
+export const readRehearsal = (dir: string) => existsSync(join(dir, 'rehearsal.md')) ? read(dir, 'rehearsal.md') : '';
+export const readProjectFile = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8'));
+export const writeProject = (dir: string, settings: unknown) =>
+  writeFileSync(join(dir, 'project.json'), JSON.stringify(settings, null, 2));
+/** True when done.md is no longer what the definer wrote. */
+export const doneEdited = (dir: string) => sha(join(dir, 'done/done.md')) !== read(dir, 'done.sha');
+
+const lock = (dir: string) => writeFileSync(join(dir, 'frozen.json'), JSON.stringify(hashTree(join(dir, 'frozen'))));
+/** Locks done/ as frozen/, with the hashes the build is checked against. */
+export function freeze(dir: string): void {
+  rmSync(join(dir, 'frozen'), { recursive: true, force: true });
+  cpSync(join(dir, 'done'), join(dir, 'frozen'), { recursive: true });
+  lock(dir);
+}
+/** Replaces the frozen tests with the approved proposal's. */
+export function freezeTests(dir: string, proposal: string): void {
+  rmSync(join(dir, 'frozen/tests'), { recursive: true, force: true });
+  cpSync(join(proposal, 'tests'), join(dir, 'frozen/tests'), { recursive: true });
+  lock(dir);
 }
