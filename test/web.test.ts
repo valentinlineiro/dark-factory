@@ -262,7 +262,7 @@ test('shouldNotBlockARunWhenStartingItsCommandThrows', async () => {
   fakeRun(base, 'r1', escalation('protected'));
   let fail = true;
   const server = createServer({ root: base, code: base, token: TOKEN, dist: base,
-    start: () => { if (fail) throw new Error('spawn failed'); } });
+    start: () => { if (fail) throw new Error('spawn failed'); }, begin: () => {} });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/runs/r1`;
