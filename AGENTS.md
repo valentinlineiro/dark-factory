@@ -23,7 +23,6 @@ npm --prefix ui run build                                 # `factory ui` serves 
 
 CI runs all of these except the single-test forms. There is no linter; `ui/.prettierrc` sets the page's formatting.
 
-- `tsconfig.json` covers `src/` and `smoke/`, so `npm run typecheck` does not check `test/`.
 - Because Node only strips types, use erasable syntax (no enums, namespaces or constructor parameter properties) and import with the `.ts` extension.
 - The vitest tests do not type-check the page; the production build does.
 
