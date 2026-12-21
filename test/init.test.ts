@@ -11,10 +11,10 @@ function world(over: Partial<InitDeps> = {}) {
   mkdirSync(join(code, 'settings'));
   writeFileSync(join(code, 'settings/tools.json'), '{"which":"login"}');
   writeFileSync(join(code, 'settings/tools.keys.json'), '{"which":"keys"}');
-  const said: string[] = [], built: boolean[] = [];
-  const deps: InitDeps = { node: '24.1.0', docker: () => '27.0', git: () => true, hasImage: () => false,
+  const said: string[] = [], built: boolean[] = [], pulled: string[] = [];
+  const deps: InitDeps = { node: '24.1.0', docker: () => '27.0', git: () => true, hasImage: () => false, imageVersion: () => undefined, pull: (ref) => { pulled.push(ref); },
     build: (fromHost) => { built.push(fromHost); }, say: (m) => said.push(m), ...over };
-  return { code, home, said, built, deps, run: (o: object = {}) => init(deps, { code, home, ...o }) };
+  return { code, home, said, built, pulled, deps, run: (o: object = {}) => init(deps, { code, home, ...o }) };
 }
 
 test('shouldListEveryProblemWithTheMachineAndChangeNothingWhenThereIsOne', () => {
@@ -55,4 +55,27 @@ test('shouldKeepSettingsAndSkipABuiltImageWhenRunAgainUnlessToldToRebuild', () =
   assert.match(w.said.join('\n'), /Kept your settings[\s\S]*already built/);
   w.run({ rebuild: true });
   assert.deepEqual(w.built, [false]);
+});
+
+const release = { version: 'v1.2.0', image: 'ghcr.io/o/dark-factory@sha256:abc' };
+
+test('shouldPullTheReleasesImageInsteadOfBuildingWhenTheCheckoutIsARelease', () => {
+  const w = world();
+  assert.equal(w.run({ release }).ok, true);
+  assert.deepEqual(w.pulled, [release.image]);
+  assert.deepEqual(w.built, []);
+});
+
+test('shouldNotPullAgainWhenTheLocalImageIsThisReleaseUnlessRebuildIsAsked', () => {
+  const w = world({ imageVersion: () => 'v1.2.0' });
+  w.run({ release });
+  assert.deepEqual(w.pulled, []);
+  w.run({ release, rebuild: true });
+  assert.deepEqual(w.pulled, [release.image]);
+});
+
+test('shouldPullWhenTheLocalImageIsFromAnOlderRelease', () => {
+  const w = world({ imageVersion: () => 'v1.1.0' });
+  w.run({ release });
+  assert.deepEqual(w.pulled, [release.image]);
 });

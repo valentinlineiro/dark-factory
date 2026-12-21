@@ -1,0 +1,40 @@
+name: release
+# Push a tag vX.Y.Z to publish: the agent image (ghcr, by digest) and a tarball that names that digest in release.json.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build the UI
+        working-directory: ui
+        run: npm ci && npm test -- --watch=false && npm run build
+      - name: Build and push the agent image
+        id: image
+        run: |
+          set -euo pipefail
+          ref=ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME}
+          mkdir -p image/bin
+          docker build --label df.release=${GITHUB_REF_NAME} -t "$ref" image
+          docker run --rm -e HOME=/tmp/h "$ref" sh -c 'claude --version && opencode --version'
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$ref"
+          echo "ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
+      - name: Pack and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          scripts/pack-release.sh "$GITHUB_REF_NAME" "${{ steps.image.outputs.ref }}" dist
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
