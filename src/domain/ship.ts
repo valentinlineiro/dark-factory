@@ -48,6 +48,26 @@ export function parseConfidence(v: unknown): { confidence: number | null; unchec
   };
 }
 
+/**
+ * Repositories the factory may push to on its own. agent-hub's rule is that merging and deploying are always
+ * Vale's decision, so a repository not listed here is never shipped by the factory: it builds a preview and
+ * the owner merges. Adding one is a code change, reviewed like any other.
+ */
+export const SHIP_ALLOWLIST = ['valentinlineiro/piano-coach'];
+
+/** `owner/name` of a GitHub remote url, or null. */
+// Anchored: `https://evil.example/github.com/me/app` is not a GitHub remote.
+export const repoSlug = (url: string) =>
+  /^(?:https:\/\/(?:[^/@\s]+@)?|ssh:\/\/git@|git@)github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(url)?.[1] ?? null;
+
+/** Why the factory will not ship to this remote, or null when it may. */
+export function shipRefusal(url: string, allowed: string[] = SHIP_ALLOWLIST): string | null {
+  const slug = repoSlug(url);
+  if (slug && allowed.some((a) => a.toLowerCase() === slug.toLowerCase())) return null;
+  return `${slug ?? url} is not on the factory's shipping allowlist (SHIP_ALLOWLIST in src/domain/ship.ts). ` +
+    'Merging and deploying there stay with you: remove "ship" from the project file, or add the repository to the list in a reviewed change.';
+}
+
 export const PROTECTED = ['.github/**', '**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json',
   '**/yarn.lock', '**/pnpm-lock.yaml', '**/.npmrc', '**/wrangler.*', '**/migrations/**',
   // wrangler reads these from the project folder, beside the deploy token.
