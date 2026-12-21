@@ -198,3 +198,10 @@ you are asked. Projects that have not earned it skip the extra call.
 - Smoke tests against the real image (Docker, the image and the internet needed): `npm run smoke`. CI (`.github/workflows/ci.yml`) runs
   typecheck, `npm test`, the page's tests and build, and the smoke tests on every push and pull request.
 - Tests: `npm test`; types: `npm install` once, then `npm run typecheck`; the page's tests: `npm --prefix ui test -- --watch=false`.
+
+## Releases
+
+A tag `vX.Y.Z` publishes a GitHub release: `dark-factory-vX.Y.Z.tar.gz` (+ `.sha256`) and the agent image on ghcr, by digest.
+The tarball runs as it is on a machine with Node 24 and Docker: unpack it, run `src/cli.ts init` (it pulls the image named in
+`release.json` instead of building it), and keep your data in `~/.dark-factory`. Pin the tarball's sha256 and you have pinned the image.
+`scripts/pack-release.sh <version> <image@sha256:…>` builds the tarball (the workflow runs it).

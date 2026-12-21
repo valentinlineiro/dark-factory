@@ -10,9 +10,15 @@ export interface InitDeps {
   hasImage: () => boolean;
   /** Builds dark-factory:latest. fromHost: copy the CLIs installed on this machine instead of installing them in the image. */
   build: (fromHost: boolean) => void;
+  /** Version label of the local dark-factory:latest, if it has one (set on images a release built). */
+  imageVersion: () => string | undefined;
+  /** Pulls a release's image by digest and tags it dark-factory:latest. */
+  pull: (ref: string) => void;
   say: (message: string) => void;
 }
-export interface InitOptions { code: string; home: string; login?: boolean; rebuild?: boolean }
+/** What a release says about itself (release.json): its version and the digest of the image it was built with. */
+export interface Release { version: string; image: string }
+export interface InitOptions { code: string; home: string; login?: boolean; rebuild?: boolean; release?: Release }
 
 /** What is wrong with the machine, in words: empty when it can run the factory. */
 export function problems(deps: Pick<InitDeps, 'node' | 'docker' | 'git'>): string[] {
@@ -24,7 +30,7 @@ export function problems(deps: Pick<InitDeps, 'node' | 'docker' | 'git'>): strin
   return found;
 }
 
-export function init(deps: InitDeps, { code, home, login = false, rebuild = false }: InitOptions): { ok: boolean } {
+export function init(deps: InitDeps, { code, home, login = false, rebuild = false, release }: InitOptions): { ok: boolean } {
   const wrong = problems(deps);
   if (wrong.length) {
     for (const w of wrong) deps.say(`! ${w}`);
@@ -37,7 +43,10 @@ export function init(deps: InitDeps, { code, home, login = false, rebuild = fals
     copyFileSync(join(code, 'settings', login ? 'tools.json' : 'tools.keys.json'), settings);
     deps.say(`Wrote ${settings} (${login ? 'account logins' : 'API keys'})`);
   }
-  if (deps.hasImage() && !rebuild) deps.say('The image is already built (--rebuild to build it again).');
+  if (release) {
+    if (deps.imageVersion() === release.version && !rebuild) deps.say(`The image of release ${release.version} is already here (--rebuild to pull it again).`);
+    else { deps.say(`Pulling the image of release ${release.version}…`); deps.pull(release.image); }
+  } else if (deps.hasImage() && !rebuild) deps.say('The image is already built (--rebuild to build it again).');
   else {
     deps.say(login ? 'Building the image with the agent CLIs installed on this machine…' : 'Building the image (installs the agent CLIs inside it)…');
     deps.build(login);

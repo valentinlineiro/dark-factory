@@ -66,8 +66,11 @@ async function main(): Promise<void> {
         if (fromHost) execFileSync('bash', [join(code, 'scripts/build-image.sh')], { stdio: 'inherit' });
         else execFileSync('docker', ['build', '-t', 'dark-factory:latest', join(code, 'image')], { stdio: 'inherit' });
       },
+      imageVersion: () => { try { return sh('docker', ['image', 'inspect', '-f', '{{index .Config.Labels "df.release"}}', 'dark-factory:latest']).trim() || undefined; } catch { return undefined; } },
+      pull: (ref) => { execFileSync('docker', ['pull', ref], { stdio: 'inherit' }); execFileSync('docker', ['tag', ref, 'dark-factory:latest']); },
       say: (m) => console.log(m),
-    }, { code, home: to, login: values.login, rebuild: values.rebuild });
+    }, { code, home: to, login: values.login, rebuild: values.rebuild,
+      release: existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined });
     return void (process.exitCode = ok ? 0 : 1);
   }
   if (command === 'migrate') {
