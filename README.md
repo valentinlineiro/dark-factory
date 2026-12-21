@@ -201,7 +201,7 @@ you are asked. Projects that have not earned it skip the extra call.
 
 ## Releases
 
-A tag `vX.Y.Z` publishes a GitHub release: `dark-factory-vX.Y.Z.tar.gz` (+ `.sha256`) and the agent image on ghcr, by digest.
+Every merge to `main` that passes ci publishes a GitHub release `v0.1.<n>` (workflow `release`): `dark-factory-vX.Y.Z.tar.gz` (+ `.sha256`) and the agent image on ghcr, by digest.
 The tarball runs as it is on a machine with Node 24 and Docker: unpack it, run `src/cli.ts init` (it pulls the image named in
 `release.json` instead of building it), and keep your data in `~/.dark-factory`. Pin the tarball's sha256 and you have pinned the image.
 `scripts/pack-release.sh <version> <image@sha256:…>` builds the tarball (the workflow runs it).
