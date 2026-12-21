@@ -34,9 +34,5 @@
     "web/angular.json",
     "web/tsconfig*.json"
   ],
-  "testNote": "The app is behind a login: every page redirects to /login until a session exists, so tests that only mock the API never reach the page. Each test must sign in first: goto('/login?next=%2Fgames'), fill input[name=\"email\"] with 'owner@localhost' and input[name=\"password\"] with 'local-dev-password-123', click button[type=\"submit\"], and wait for /games. This sign-in works as written, checked against the served app in WebKit at both sizes: do not change it. The app is served over https with a self-signed certificate, because its session cookie is Secure and WebKit drops it over http; the tests' baseURL is already https and certificate errors are ignored, so nothing special is needed. The served app has a real local database with an owner already created; routes that read or write data may be mocked with page.route after signing in.",
-  "ship": {
-    "branch": "main",
-    "workflow": "deploy.yml"
-  }
+  "testNote": "The app is behind a login: every page redirects to /login until a session exists, so tests that only mock the API never reach the page. Each test must sign in first: goto('/login?next=%2Fgames'), fill input[name=\"email\"] with 'owner@localhost' and input[name=\"password\"] with 'local-dev-password-123', click button[type=\"submit\"], and wait for /games. This sign-in works as written, checked against the served app in WebKit at both sizes: do not change it. The app is served over https with a self-signed certificate, because its session cookie is Secure and WebKit drops it over http; the tests' baseURL is already https and certificate errors are ignored, so nothing special is needed. The served app has a real local database with an owner already created; routes that read or write data may be mocked with page.route after signing in."
 }

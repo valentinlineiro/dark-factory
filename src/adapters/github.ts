@@ -1,7 +1,7 @@
 // The only code that publishes. It runs on the host with the user's own git and gh logins,
 // from the host-owned repository: no agent and no container ever has either.
 import { execFileSync } from 'node:child_process';
-import { secretsExposure } from '../domain/ship.ts';
+import { secretsExposure, shipRefusal } from '../domain/ship.ts';
 
 export type Deploy = 'pending' | 'success' | 'failure' | 'unknown';
 export interface Remote {
@@ -24,6 +24,8 @@ export function checkShip(repo: string, branch: string, base: string, acceptSecr
   try { run('gh', ['auth', 'status']); } catch { throw new Error('gh is not signed in: run `gh auth login`'); }
   const url = run('git', ['remote', 'get-url', 'origin'], repo);
   if (!/github\.com[:/]/.test(url)) throw new Error(`${repo}: origin is not on GitHub`);
+  const refusal = shipRefusal(url);
+  if (refusal) throw new Error(`${repo}: ${refusal}`);
   if (run('git', ['ls-remote', url, `refs/heads/${branch}`]).split('\t')[0] !== base)
     throw new Error(`${repo}: HEAD is not what origin's ${branch} has. Pull or push first.`);
   const exposed = acceptSecretsExposure ? [] : secretsExposure(workflows(repo, base));

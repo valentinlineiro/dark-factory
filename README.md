@@ -154,6 +154,8 @@ always come to you. Edited tests do not: the judge rules on whether they weaken 
 old assertion rewritten to expect behaviour the definition of done does not ask for. Any failing
 acceptance test fails the check, whether or not a criterion names it.
 
+**Allowlist.** The factory pushes only to repositories listed in `SHIP_ALLOWLIST` (`src/domain/ship.ts`); for any other, a run that needs to ship stops with a reason. Merging and deploying stay yours there (agent-hub's rule). Adding a repository is a reviewed code change.
+
 **Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
 installs, tests or builds beside a deploy token lets any shipped change read it.
 The factory reads the repository's workflows before every run that may ship and refuses a job that has a secret and
