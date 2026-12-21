@@ -39,7 +39,7 @@ const workflows = (repo: string, commit: string): Record<string, string> => Obje
   run('git', ['ls-tree', '-r', '--name-only', commit, '.github/workflows'], repo).split('\n')
     .filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, run('git', ['show', `${commit}:${f}`], repo)]));
 
-export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh', job = 'deploy'): Remote {
+export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh', job = 'deploy', refuse: (url: string) => string | null = shipRefusal): Remote {
   const git = (...args: string[]) => run('git', args, hostGit);
   const ref = `refs/heads/${branch}`;
   const repo = /github\.com[:/]([^/]+\/[^/]+?)(\.git)?$/.exec(url)?.[1] ?? url;
@@ -48,7 +48,14 @@ export function githubRemote(hostGit: string, url: string, branch: string, workf
       'commit-tree', `${of}^{tree}`, '-p', parent, '-m', message);
   return {
     head: () => git('ls-remote', url, ref).split('\t')[0],
-    squash: (base, candidate, message) => commitTree(candidate, base, message),
+    squash(base, candidate, message) {
+      // The one place a new commit for publication is made, so a run that was started before the allowlist, or
+      // whose project file was edited since, cannot push to a repository the owner keeps for themselves.
+      // Resuming a recorded push and rolling back are not blocked: they undo or finish what the owner allowed.
+      const refusal = refuse(url);
+      if (refusal) throw new Error(refusal);
+      return commitTree(candidate, base, message);
+    },
     revert: (base, pushed, message) => commitTree(base, pushed, message),
     reverts(head, base, pushed) {
       try {

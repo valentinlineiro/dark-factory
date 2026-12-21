@@ -47,7 +47,7 @@ echo "$line"
 `);
   chmodSync(gh, 0o755);
 
-  const remote = githubRemote(host, origin, 'main', 'deploy.yml', gh);
+  const remote = githubRemote(host, origin, 'main', 'deploy.yml', gh, 'deploy', () => null); // a local bare repository stands in for GitHub
   let state: RunState = { ...newRun('r1', 'add the thing', work, base, { builds: 3, agentRuns: 20, hours: 4 }, 80),
     phase: 'shipping', commit: candidate };
   const apply = (s: RunState, e: Event) => (state = step(s, e));

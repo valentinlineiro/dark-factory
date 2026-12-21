@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAttack, parseConfidence, parseRulings, protectedChanges, PROTECTED, secretsExposure, shipRefusal, type Change } from '../src/domain/ship.ts';
+import { githubRemote } from '../src/adapters/github.ts';
 import { InvalidOutput } from '../src/domain/criteria.ts';
 
 const attackTest = (file = 'a.spec.ts', title = 'later pages follow') => ({ file, title, code: `test('${title}', () => {})` });
@@ -77,7 +78,14 @@ test('shouldRefuseToShipWhenTheRepositoryIsNotOnTheAllowlist', () => {
   for (const url of ['https://github.com/me/piano-coach.git', 'git@github.com:Me/Piano-Coach.git', 'https://github.com/me/piano-coach'])
     assert.equal(shipRefusal(url, allowed), null, url);
   for (const url of ['https://github.com/me/meridian.git', 'https://github.com/me/agent-hub', 'https://github.com/me/piano-coach-evil.git',
-    'https://github.com/other/piano-coach.git', 'https://example.com/me/piano-coach.git'])
+    'https://github.com/other/piano-coach.git', 'https://example.com/me/piano-coach.git',
+    'https://evil.example/github.com/me/piano-coach.git', 'https://github.com.evil.example/me/piano-coach.git', 'http://github.com/me/piano-coach.git',
+    'https://github.com/me/piano-coach/../other.git', ''])
     assert.match(shipRefusal(url, allowed) ?? '', /not on the factory's shipping allowlist/, url);
   assert.match(shipRefusal('https://github.com/me/meridian.git') ?? '', /allowlist/); // the real list holds neither hub-governed repo
+});
+
+test('shouldRefuseToMakeAShippingCommitWhenTheRemoteIsNotOnTheAllowlist', () => {
+  const remote = githubRemote('/nonexistent', 'https://github.com/valentinlineiro/meridian.git', 'main', 'deploy.yml');
+  assert.throws(() => remote.squash('a', 'b', 'm'), /allowlist/);
 });

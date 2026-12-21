@@ -56,7 +56,9 @@ export function parseConfidence(v: unknown): { confidence: number | null; unchec
 export const SHIP_ALLOWLIST = ['valentinlineiro/piano-coach'];
 
 /** `owner/name` of a GitHub remote url, or null. */
-export const repoSlug = (url: string) => /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url)?.[1] ?? null;
+// Anchored: `https://evil.example/github.com/me/app` is not a GitHub remote.
+export const repoSlug = (url: string) =>
+  /^(?:https:\/\/(?:[^/@\s]+@)?|ssh:\/\/git@|git@)github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(url)?.[1] ?? null;
 
 /** Why the factory will not ship to this remote, or null when it may. */
 export function shipRefusal(url: string, allowed: string[] = SHIP_ALLOWLIST): string | null {
