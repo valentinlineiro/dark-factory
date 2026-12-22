@@ -156,6 +156,12 @@ acceptance test fails the check, whether or not a criterion names it.
 
 **Allowlist.** The factory pushes only to repositories listed in `SHIP_ALLOWLIST` (`src/domain/ship.ts`); for any other, `new` refuses to start a run with `ship` in its project file, and a run that already holds one stops before it pushes. A rollback is still allowed. Merging and deploying stay yours there (agent-hub's rule). Adding a repository is a reviewed code change.
 
+**Credentials: a GitHub App instead of a login or a token.** Without setup the factory uses your `gh` and `git` logins. For a host that should hold no login of yours, create a GitHub App (Contents: read and write, Actions: read, Metadata: read; **no** Workflows permission, so it cannot touch `.github/`), install it only on the repositories in `SHIP_ALLOWLIST`, and put its private key in the data home with `chmod 600`. Then add `<home>/github-app.json`:
+
+    { "appId": "123456", "installationId": "7890123", "keyFile": "github-app.pem" }
+
+(`keyFile` is relative to the home, or `~/…`.) From then on every `ship` asks GitHub for a token that lasts an hour and works on that one repository, and hands it to `git` and `gh` through their environment: it is in no file and no argument. A new project is a repository added to the installation (and to the allowlist); nothing else changes. The key is refused unless only you can read it. It needs `curl` on the host. The origin of a shipping repository must be an https url.
+
 **Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
 installs, tests or builds beside a deploy token lets any shipped change read it.
 The factory reads the repository's workflows before every run that may ship and refuses a job that has a secret and

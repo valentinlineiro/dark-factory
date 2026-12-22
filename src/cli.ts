@@ -10,6 +10,7 @@ import { factoryHome, migrate, settingsFile } from './adapters/home.ts';
 import { prepareHome } from './adapters/tools.ts';
 import { loadKeys } from './adapters/keys.ts';
 import { checkShip, githubRemote } from './adapters/github.ts';
+import { appAuth, readApp } from './adapters/github-app.ts';
 import { readRecord, summary } from './adapters/record.ts';
 import { popup, printable } from './adapters/notify.ts';
 import { loadState, runDir } from './adapters/store.ts';
@@ -80,16 +81,18 @@ async function main(): Promise<void> {
   }
   const settings = JSON.parse(readFileSync(settingsFile(code, root), 'utf8'));
   loadKeys(root); // keys.env, for tools set to "key"
+  const app = readApp(root); // <home>/github-app.json: shipping with a GitHub App instead of the user's gh login
+  const auth = app ? appAuth(app) : null;
   // Every container gets a memory cap, so a runaway build is killed instead of the machine.
   const runContainer: RunContainer = (req) => unlimited({ memory: `${settings.limits.memoryGb ?? 6}g`, ...req });
   const deps: Deps = {
     root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
     say: (message) => console.log(printable(message)),
     notify: popup,
-    checkShip,
+    checkShip: (repo, branch, base, exposure) => checkShip(repo, branch, base, exposure, auth),
     remote: (dir) => {
       const { ship } = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
-      return githubRemote(join(dir, 'host.git'), ship.url, ship.branch, ship.workflow);
+      return githubRemote(join(dir, 'host.git'), ship.url, ship.branch, ship.workflow, 'gh', 'deploy', undefined, auth);
     },
     settings,
   };
