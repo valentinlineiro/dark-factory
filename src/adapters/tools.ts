@@ -44,7 +44,7 @@ export function toolCommand(tool: ToolName, model: string, prompt: string, image
 // so one run cannot plant settings, hooks or memory for the next.
 const CREDENTIALS: Record<ToolName, string[]> = {
   claude: ['.claude/.credentials.json'],
-  agy: ['.gemini/antigravity-cli/antigravity-oauth-token'],
+  agy: ['.gemini/antigravity-cli/antigravity-oauth-token-unified'], // agy 1.6.1; before it, ...-oauth-token,
   opencode: [], // its login is a row in a database: see refreshOpencode
 };
 
