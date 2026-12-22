@@ -38,15 +38,17 @@ test('shouldRefuseAnythingThatIsNotOwnerSlashName', () => {
   const t = setup();
   for (const bad of ['app', 'me/app/x', 'https://github.com/me/app', 'me/app;rm'])
     assert.throws(() => register(t.deps, bad), /not owner\/name/, bad);
-  assert.throws(() => register(t.deps, 'me/app', { name: '../x' }), /not a project name/);
+  for (const name of ['../x', '..', '.hidden']) assert.throws(() => register(t.deps, 'me/app', { name }), /not a project name/, name);
 });
 
 test('shouldKeepTheProjectsOwnSettingsWhenItAlreadyHasAFile', () => {
   const t = setup();
   mkdirSync(join(t.root, 'projects'));
   writeFileSync(join(t.root, 'projects/app.json'), JSON.stringify({ install: 'npm ci', repo: '~/elsewhere', ship: { branch: 'main', workflow: 'd.yml', threshold: 90 } }));
-  register(t.deps, 'me/app', { branch: 'trunk' });
+  register(t.deps, 'me/app');
   assert.deepEqual(t.project('app'), { install: 'npm ci', repo: '~/elsewhere', ship: { branch: 'main', workflow: 'd.yml', threshold: 90, url: 'https://github.com/me/app.git' } });
+  register(t.deps, 'me/app', { branch: 'trunk' }); // a flag given now wins
+  assert.equal(t.project('app').ship.branch, 'trunk');
   assert.doesNotMatch(t.said[0]!, /add install/);
 });
 

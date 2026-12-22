@@ -19,19 +19,20 @@ export interface RegisterOptions { name?: string; branch?: string; workflow?: st
 const SLUG = /^[\w.-]+\/[\w.-]+$/;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-export function register(deps: RegisterDeps, slug: string, { name, branch = 'main', workflow = 'deploy.yml' }: RegisterOptions = {}): void {
+/** A flag given now wins; else what the project file already says; else the usual defaults. */
+export function register(deps: RegisterDeps, slug: string, { name, branch, workflow }: RegisterOptions = {}): void {
   if (!SLUG.test(slug)) throw new Error(`not owner/name: ${slug}`);
   const installed = deps.installed().find((r) => same(r, slug));
   if (!installed) throw new Error(`the GitHub App is not installed on ${slug}: add it to the installation in GitHub's settings, then register again`);
   const project = name ?? installed.split('/')[1]!;
-  if (!/^[\w.-]+$/.test(project)) throw new Error(`not a project name: ${project}`);
+  if (!/^\w[\w.-]*$/.test(project)) throw new Error(`not a project name: ${project}`);
   const list = deps.registered();
   if (!list.some((r) => same(r, slug))) deps.save([...list, installed]);
   const file = join(deps.root, 'projects', `${project}.json`);
   const settings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   const fresh = !existsSync(file);
   settings.repo ??= `~/code/${project}`;
-  settings.ship = { branch, workflow, ...settings.ship, url: `https://github.com/${installed}.git` };
+  settings.ship = { ...settings.ship, branch: branch ?? settings.ship?.branch ?? 'main', workflow: workflow ?? settings.ship?.workflow ?? 'deploy.yml', url: `https://github.com/${installed}.git` };
   mkdirSync(join(deps.root, 'projects'), { recursive: true });
   writeFileSync(file, JSON.stringify(settings, null, 2) + '\n');
   deps.clone(deps.repoOf(project), settings.ship.branch, settings.ship.url);
