@@ -1,6 +1,7 @@
 // `factory quota`: how much of each subscription is left, asked of the tools themselves (no model is called).
 import { parseAgyUsage, parseClaudeUsage, type Window } from '../domain/quota.ts';
 import type { ToolName } from '../adapters/tools.ts';
+import type { Cost } from '../domain/usage.ts';
 
 export interface Reading { tool: ToolName; windows: Window[]; note?: string }
 export interface QuotaDeps {
@@ -11,6 +12,8 @@ export interface QuotaDeps {
 }
 
 const PARSE: Record<ToolName, (text: string) => Window[]> = { claude: parseClaudeUsage, agy: parseAgyUsage, opencode: () => [] };
+/** The limits a tool's usage output states; throws when it says nothing this can read. */
+export const parseUsage = (tool: ToolName, text: string): Window[] => PARSE[tool](text);
 
 export async function quota(deps: QuotaDeps, tools: ToolName[]): Promise<Reading[]> {
   const out: Reading[] = [];
@@ -19,7 +22,7 @@ export async function quota(deps: QuotaDeps, tools: ToolName[]): Promise<Reading
     if (why) { out.push({ tool, windows: [], note: why }); continue; }
     try {
       const text = await deps.read(tool);
-      out.push(text === null ? { tool, windows: [], note: 'no quota to read: its usage is not metered here' } : { tool, windows: PARSE[tool](text) });
+      out.push(text === null ? { tool, windows: [], note: 'no quota to read: its usage is not metered here' } : { tool, windows: parseUsage(tool, text) });
     } catch (error) { out.push({ tool, windows: [], note: `unknown: ${(error as Error).message.split('\n')[0]!.slice(0, 120)}` }); }
   }
   return out;
@@ -30,4 +33,9 @@ export function lines(readings: Reading[]): string[] {
   return readings.flatMap((r) => r.windows.length
     ? r.windows.map((w) => `${r.tool.padEnd(9)} ${w.scope.padEnd(20)} ${w.window.padEnd(9)} ${w.left === null ? 'off'.padStart(4) : `${w.left}%`.padStart(4)} left${w.resets ? `  resets ${w.resets}` : ''}`)
     : [`${r.tool.padEnd(9)} ${r.note}`]);
+}
+
+/** What an attempt has cost so far, by tool and role, for the same screen. */
+export function costLines(costs: Cost[]): string[] {
+  return costs.map((c) => `${c.tool.padEnd(9)} ${c.role.padEnd(9)} ${c.scope.padEnd(20)} ${c.window.padEnd(9)} ${c.mean.toFixed(2).padStart(6)}% per attempt  (${c.attempts} measured)`);
 }

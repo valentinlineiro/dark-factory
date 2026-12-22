@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { AGENT_ENV, AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
+import { AGENT_ENV, AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, imageHas, runInteractive, type ContainerRequest, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
 import { factoryHome, migrate, privateLoginDir, repoOf, settingsFile } from './adapters/home.ts';
 import type { ToolName } from './adapters/tools.ts';
@@ -31,7 +31,10 @@ import { addTool, removeTool, type ToolDeps } from './application/local-tools.ts
 import * as localTools from './adapters/local-tools.ts';
 import { doctor, plainReason, stamp, staleness, type Stamp } from './application/doctor.ts';
 import { check } from './application/check.ts';
-import { lines, quota } from './application/quota.ts';
+import { costLines, lines, parseUsage, quota } from './application/quota.ts';
+import { metered } from './application/meter.ts';
+import { costs } from './domain/usage.ts';
+import { appendUsage, readUsage } from './adapters/usage.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -119,8 +122,28 @@ async function main(): Promise<void> {
   const refuse = (url: string) => shipRefusal(url, registered(root)); // read each time: `unregister` bites at once
   // Every container gets a memory cap, so a runaway build is killed instead of the machine.
   const runContainer: RunContainer = (req) => unlimited({ memory: `${settings.limits.memoryGb ?? 6}g`, ...req });
+  const rawRun: RunContainer = (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); };
+  const authOf = (t: ToolName) => settings.auth?.[t] ?? 'login';
+  /** What a tool prints for its usage, run in the given home (and key); null when it has none. Not metered itself. */
+  const usageIn = async (t: ToolName, mounts: ContainerRequest['mounts'], secretEnv?: string[]): Promise<string | null> => {
+    const argv = USAGE_COMMAND[t];
+    if (!argv) return null;
+    const r = await rawRun({ name: `df-quota-${t}`, argv, mounts, workdir: '/tmp', timeoutMs: 60_000, network: AGENT_NETWORK, env: AGENT_ENV, ...(secretEnv?.length ? { secretEnv } : {}) });
+    if (r.code !== 0 || r.timedOut) throw new Error(r.timedOut ? 'timed out' : `exit ${r.code}: ${(r.stdout + r.stderr).trim()}`);
+    return r.stdout;
+  };
+  /** With a copy of the login of its own: for `factory quota`, where nothing else holds it. */
+  const usageText = async (t: ToolName): Promise<string | null> => {
+    if (!USAGE_COMMAND[t]) return null;
+    const home = prepareHome(root, t, authOf(t));
+    try { return await usageIn(t, [{ host: home.path, path: '/home/agent', readOnly: false }], home.secretEnv); } finally { home.dispose(); }
+  };
+  /** With the attempt's own home, so there is still one copy of the login while it runs. */
+  const usageWindows = async (tool: string, req: ContainerRequest) => {
+    try { const text = await usageIn(tool as ToolName, req.mounts.filter((m) => m.path === '/home/agent'), req.secretEnv); return text === null ? null : parseUsage(tool as ToolName, text); } catch { return null; }
+  };
   const deps: Deps = {
-    root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
+    root, run: metered(rawRun, { network: AGENT_NETWORK, read: usageWindows, record: (line) => appendUsage(root, line) }), remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
     say: (message) => console.log(printable(message)),
     notify: popup,
     sync: auth ? (repo, ship) => syncRepo(repo, ship.branch, ship.url, auth, refuse) : undefined,
@@ -218,22 +241,10 @@ async function main(): Promise<void> {
     }
     case 'quota': {
       const tools = [...new Set(Object.values(deps.settings.roles).flatMap((picks) => picks.map((p) => p.tool)))];
-      const auth = (t: ToolName) => settings.auth?.[t] ?? 'login';
-      const readings = await quota({
-        unready: (t) => unauthenticated(root, t, auth(t)),
-        read: async (t) => {
-          const argv = USAGE_COMMAND[t];
-          if (!argv) return null;
-          const home = prepareHome(root, t, auth(t));
-          try {
-            const r = await deps.run({ name: `df-quota-${t}`, argv, mounts: [{ host: home.path, path: '/home/agent', readOnly: false }], workdir: '/tmp',
-              timeoutMs: 60_000, network: AGENT_NETWORK, env: AGENT_ENV, ...(home.secretEnv?.length ? { secretEnv: home.secretEnv } : {}) });
-            if (r.code !== 0 || r.timedOut) throw new Error(r.timedOut ? 'timed out' : `exit ${r.code}: ${(r.stdout + r.stderr).trim()}`);
-            return r.stdout;
-          } finally { home.dispose(); }
-        },
-      }, tools);
+      const readings = await quota({ unready: (t) => unauthenticated(root, t, authOf(t)), read: usageText }, tools);
       for (const line of lines(readings)) console.log(line);
+      const spent = costLines(costs(readUsage(root)));
+      if (spent.length) { console.log('\nSpent per attempt, measured:'); for (const line of spent) console.log(line); }
       break;
     }
     case 'prune': {
