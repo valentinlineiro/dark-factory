@@ -11,10 +11,10 @@ export const RESERVE = 20;
  */
 const PRIOR: Record<string, number> = { weekly: 2, 'five-hour': 8 };
 
-/** Whether a limit covers the model: all models, or the group (agy "Gemini Models") or family (claude "Opus") the model belongs to. */
+/** Whether a limit covers the model: all models, or a group or family named in the limit's scope (agy "Claude and GPT models", claude "Opus"). */
 export function covers(w: Window, model: string): boolean {
-  const group = w.scope.toLowerCase().split(/\s+/)[0]!;
-  return w.scope === 'all models' || (group !== '' && model.toLowerCase().includes(group)); // '' would match every model
+  const names = w.scope.toLowerCase().split(/\s+/).filter((n) => n && !['and', 'models', 'model', 'only'].includes(n)); // '' would match every model
+  return w.scope === 'all models' || names.some((n) => model.toLowerCase().includes(n));
 }
 
 // The tool's own words, shown to the owner: no control characters.

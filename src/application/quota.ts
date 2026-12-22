@@ -30,8 +30,9 @@ export async function quota(deps: QuotaDeps, tools: ToolName[]): Promise<Reading
 
 /** One line per limit; a tool with nothing to show gets one line saying why. */
 export function lines(readings: Reading[]): string[] {
+  const wide = Math.max(20, ...readings.flatMap((r) => r.windows.map((w) => w.scope.length)));
   return readings.flatMap((r) => r.windows.length
-    ? r.windows.map((w) => `${r.tool.padEnd(9)} ${w.scope.padEnd(20)} ${w.window.padEnd(9)} ${w.left === null ? 'off'.padStart(4) : `${w.left}%`.padStart(4)} left${w.resets ? `  resets ${w.resets}` : ''}`)
+    ? r.windows.map((w) => `${r.tool.padEnd(9)} ${w.scope.padEnd(wide)} ${w.window.padEnd(9)} ${w.left === null ? 'off'.padStart(4) : `${w.left}%`.padStart(4)}${w.left === null ? '' : ' left'}${w.resets ? `  resets ${w.resets}` : ''}`)
     : [`${r.tool.padEnd(9)} ${r.note}`]);
 }
 
