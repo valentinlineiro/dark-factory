@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, symlin
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { toolCommand, prepareHome, type ToolName } from '../src/adapters/tools.ts';
+import { toolCommand, prepareHome, unauthenticated, type ToolName } from '../src/adapters/tools.ts';
 import { popupScript, printable } from '../src/adapters/notify.ts';
 import { spawnSync } from 'node:child_process';
 import { dockerArgs } from '../src/adapters/docker.ts';
@@ -228,4 +228,18 @@ test('shouldReplaceAKeysValueInOutputButLeaveShortOrUnnamedValuesAlone', () => {
   assert.equal(redact('Incorrect API key provided: sk-abcdef123456.', ['OPENAI_API_KEY'], env), 'Incorrect API key provided: [OPENAI_API_KEY].');
   assert.equal(redact('abc unrelated-value', ['SHORT'], env), 'abc unrelated-value'); // too short to be worth hiding: it would mangle text
   assert.equal(redact('x', undefined, env), 'x');
+});
+
+test('shouldKeepAgysRefreshedTokenAndRecognizeItsLoginWhenItIsTheUnifiedFile', () => {
+  const root = mkdtempSync(join(tmpdir(), 'df-'));
+  const rel = '.gemini/antigravity-cli/antigravity-oauth-token-unified';
+  mkdirSync(join(root, 'logins/agy/.gemini/antigravity-cli'), { recursive: true });
+  assert.match(unauthenticated(root, 'agy') ?? '', /not signed in/);
+  writeFileSync(join(root, 'logins/agy', rel), 'old');
+  assert.equal(unauthenticated(root, 'agy'), null);
+
+  const home = prepareHome(root, 'agy');
+  writeFileSync(join(home.path, rel), 'refreshed');
+  home.dispose();
+  assert.equal(readFileSync(join(root, 'logins/agy', rel), 'utf8'), 'refreshed');
 });
