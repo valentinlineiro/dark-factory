@@ -2,6 +2,7 @@
 // settings, build the image. Safe to run again: it never overwrites settings.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { layer, type LayerDeps } from './local-tools.ts';
 
 export interface InitDeps {
   node: string;                          // process.versions.node
@@ -14,6 +15,8 @@ export interface InitDeps {
   imageVersion: () => string | undefined;
   /** Pulls a release's image by digest and tags it dark-factory:latest. */
   pull: (ref: string) => void;
+  /** Tools the owner added on top of a release image (<home>/tools), see local-tools.ts. */
+  layers: Pick<LayerDeps, 'added' | 'labelled' | 'build'>;
   say: (message: string) => void;
 }
 /** What a release says about itself (release.json): its version and the digest of the image it was built with. */
@@ -51,14 +54,15 @@ export function init(deps: InitDeps, { code, home, login = false, rebuild = fals
   if (existsSync(settings)) deps.say(`Kept your settings: ${settings}`);
   else {
     const template = join(code, 'settings', login ? 'tools.json' : 'tools.keys.json');
-    const noAgy = login && release; // the release image has no agy
+    const noAgy = login && release && !deps.layers.added().some((t) => t.name === 'agy'); // a release image has no agy unless the owner added it
     if (noAgy) writeFileSync(settings, withoutAgy(readFileSync(template, 'utf8')));
     else copyFileSync(template, settings);
-    deps.say(`Wrote ${settings} (${login ? 'account logins' : 'API keys'}${noAgy ? ', without agy: the release image does not have it' : ''})`);
+    deps.say(`Wrote ${settings} (${login ? 'account logins' : 'API keys'}${noAgy ? ', without agy: add it with `factory tool add agy <binary>` and put it back in the roles' : ''})`);
   }
   if (release) {
     if (deps.imageVersion() === release.version && !rebuild) deps.say(`The image of release ${release.version} is already here (--rebuild to pull it again).`);
     else { deps.say(`Pulling the image of release ${release.version}…`); deps.pull(release.image); }
+    layer({ ...deps.layers, pull: deps.pull, say: deps.say }, release.image);
   } else if (deps.hasImage() && !rebuild) deps.say('The image is already built (--rebuild to build it again).');
   else {
     deps.say(login ? 'Building the image with the agent CLIs installed on this machine…' : 'Building the image (installs the agent CLIs inside it)…');

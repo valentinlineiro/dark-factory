@@ -55,6 +55,13 @@ You need Node 24, Docker, git, and an API key from Anthropic and from one more p
 The image installs Claude Code and OpenCode itself, at the versions the factory was checked with. `init --login` is the
 other way: your own account logins and the CLIs installed on this machine, as in Setup below.
 
+**`agy` on a release install.** Antigravity has no public installer, so a release's image does not carry it and `init` writes
+the account settings without it. If you have the binary (an x86-64 Linux executable), `factory tool add agy <path>` keeps it
+in `<home>/tools/agy` and layers it on the release image (the same one, by digest, so `df.release` stays); every `init`, and
+so every upgrade, layers it again. Then `factory login agy`, and put `agy` back in the roles of `settings/tools.json`
+(the checkout's `settings/tools.json` has the entries). `factory tool remove agy` goes back to the plain release image.
+You are trusting that binary with the login a run holds, as with any CLI in the image.
+
 ## Setup
 
     scripts/build-image.sh          # again after an agent CLI updates
