@@ -93,6 +93,7 @@ function thresholdOf({ threshold = 80 }: NonNullable<Project['ship']>): number {
 export async function createRun(deps: Deps, repo: string, goal: string, name?: string): Promise<string> {
   const source = resolve(repo);
   const settings = readProjectFile<Project>(join(deps.root, 'projects', `${name ?? basename(source)}.json`));
+  if (settings.ship) deps.sync?.(source, settings.ship);
   const { commit, dirty } = head(source);
   const { cpus } = settings;
   if (cpus !== undefined && !(Number.isInteger(cpus) && cpus >= 1))

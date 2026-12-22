@@ -162,6 +162,8 @@ acceptance test fails the check, whether or not a criterion names it.
 
 (`keyFile` is relative to the home, or `~/…`.) From then on every `ship` asks GitHub for a token that lasts an hour and works on that one repository, and hands it to `git` and `gh` through their environment: it is in no file and no argument. A new project is a repository added to the installation (and to the allowlist); nothing else changes. The key is refused unless only you can read it. It needs `curl` on the host. The origin of a shipping repository must be an https url.
 
+With the app, nobody pulls by hand: `new` first brings the project's repository (its `repo` setting) to origin's head, cloning it from `ship.url` when it is missing and fast-forwarding it otherwise. It only ever clones an allowlisted repository, and it stops with an error, touching nothing, when the clone has uncommitted changes, is on another branch or has commits origin does not.
+
 **Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
 installs, tests or builds beside a deploy token lets any shipped change read it.
 The factory reads the repository's workflows before every run that may ship and refuses a job that has a secret and

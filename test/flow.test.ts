@@ -998,3 +998,13 @@ test('shouldRunEveryAgentOnTheInternalNetworkThroughTheProxy', async () => {
   }
   assert.ok(dir);
 });
+
+test('shouldBringTheRepositoryToOriginBeforeTheRunStartsFromIt', async () => {
+  const s = setup({ confidence: 90 });
+  const calls: string[] = [];
+  s.deps.sync = (repo, ship) => { calls.push(`${repo} ${ship.branch}`); writeFileSync(join(repo, 'later.txt'), 'x'); execFileSync('git', ['-C', repo, 'add', '-A']); execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'pulled']); };
+  const before = git(s.repo, 'rev-parse', 'HEAD');
+  const dir = await create(s);
+  assert.deepEqual(calls, [`${s.repo} main`]);
+  assert.notEqual(loadState(dir).baseCommit, before); // the run started from what sync brought, not from what was there
+});

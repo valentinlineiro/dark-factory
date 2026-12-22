@@ -9,7 +9,7 @@ import { ensureRoom, prune } from './adapters/prune.ts';
 import { factoryHome, migrate, settingsFile } from './adapters/home.ts';
 import { prepareHome } from './adapters/tools.ts';
 import { loadKeys } from './adapters/keys.ts';
-import { checkShip, githubRemote } from './adapters/github.ts';
+import { checkShip, githubRemote, syncRepo } from './adapters/github.ts';
 import { appAuth, readApp } from './adapters/github-app.ts';
 import { readRecord, summary } from './adapters/record.ts';
 import { popup, printable } from './adapters/notify.ts';
@@ -89,6 +89,7 @@ async function main(): Promise<void> {
     root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
     say: (message) => console.log(printable(message)),
     notify: popup,
+    sync: auth ? (repo, ship) => syncRepo(repo, ship.branch, ship.url, auth) : undefined,
     checkShip: (repo, branch, base, exposure) => checkShip(repo, branch, base, exposure, auth),
     remote: (dir) => {
       const { ship } = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));

@@ -1,6 +1,8 @@
 // The only code that publishes. It runs on the host with the user's own git and gh logins (or a GitHub App's
 // token, see github-app.ts), from the host-owned repository: no agent and no container ever has either.
 import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { repoSlug, secretsExposure, shipRefusal } from '../domain/ship.ts';
 import type { Auth } from './github-app.ts';
 
@@ -37,6 +39,32 @@ export function checkShip(repo: string, branch: string, base: string, acceptSecr
   if (exposed.length) throw new Error(`${repo}: a deploy secret is beside code the change controls:\n${exposed.join('\n')}\n` +
     'Move the deploy into a job that runs none of it, or set ship.acceptSecretsExposure to true in the project file.');
   return url;
+}
+
+/**
+ * Makes the factory's own clone of a shipping repository current, so a run starts from origin's head: clones it when
+ * it is missing, else fast-forwards it. Never touches a clone that has work of its own, and never clones a repository
+ * the allowlist does not name. `url` is needed only to clone.
+ */
+export function syncRepo(repo: string, branch: string, url: string | undefined, auth: Auth, refuse: (url: string) => string | null = shipRefusal): void {
+  const cloning = !existsSync(repo);
+  const origin = cloning ? url : run('git', ['remote', 'get-url', 'origin'], repo);
+  if (!origin) throw new Error(`${repo} does not exist and the project file has no ship.url to clone it from`);
+  const refusal = refuse(origin);
+  if (refusal) throw new Error(`${repo}: ${refusal}`);
+  if (repoSlug(origin) && !origin.startsWith('https://')) throw new Error(`${repo}: origin must be an https url to use the GitHub App (it is ${origin})`);
+  const env = auth(repoSlug(origin) ?? origin);
+  if (cloning) {
+    mkdirSync(dirname(repo), { recursive: true, mode: 0o700 });
+    run('git', ['clone', '-q', '--branch', branch, origin, repo], undefined, env);
+    return;
+  }
+  if (run('git', ['status', '--porcelain'], repo)) throw new Error(`${repo} has uncommitted changes: the factory does not update a clone with work in it`);
+  const on = run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], repo);
+  if (on !== branch) throw new Error(`${repo} is on ${on}, not ${branch}: the factory does not move it`);
+  run('git', ['fetch', '-q', 'origin', branch], repo, env);
+  try { run('git', ['merge', '-q', '--ff-only', 'FETCH_HEAD'], repo); }
+  catch { throw new Error(`${repo} has commits origin's ${branch} does not: the factory does not rewrite them`); }
 }
 
 /** The workflows as the commit has them: what would run if it were pushed. */
