@@ -41,7 +41,10 @@ export const AGENT_ENV: Record<string, string> = {
 
 /** Runs a command in the agent image on the user's own terminal, with `home` as the tool's home. Only for signing in: the network is Docker's default. */
 export function runInteractive(home: string, argv: string[]): number {
-  const result = spawnSync('docker', ['run', '-it', '--rm', '-v', `${resolve(home)}:/home/agent`, IMAGE, ...argv], { stdio: 'inherit' });
+  try { execFileSync('docker', ['image', 'inspect', IMAGE], { stdio: 'ignore' }); }
+  catch { throw new Error(`the agent image ${IMAGE} is not here: run factory init`); } // else docker would try to pull it from a public registry
+  const result = spawnSync('docker', ['run', '-it', '--rm', '--cap-drop=ALL', '--security-opt=no-new-privileges', '-v', `${resolve(home)}:/home/agent`, IMAGE, ...argv], { stdio: 'inherit' });
+  if (result.error) throw result.error;
   return result.status ?? 1;
 }
 
