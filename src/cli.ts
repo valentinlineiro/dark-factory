@@ -26,6 +26,8 @@ import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
 import { init } from './application/init.ts';
 import { login } from './application/login.ts';
+import { addTool, removeTool, type ToolDeps } from './application/local-tools.ts';
+import * as localTools from './adapters/local-tools.ts';
 import { doctor, stamp, staleness, type Stamp } from './application/doctor.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
@@ -45,6 +47,8 @@ factory record
 factory doctor
 factory init [--login] [--rebuild]
 factory login claude|agy|opencode
+factory tool add agy <path-to-binary>
+factory tool remove agy
 factory register <owner/repo> [--project <name>] [--branch main] [--workflow deploy.yml]
 factory unregister <owner/repo>
 factory home
@@ -60,7 +64,7 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: OPTIONS,
   });
-  const [command, first, second] = positionals;
+  const [command, first, second, third] = positionals;
   const code = resolve(new URL('..', import.meta.url).pathname);
   const root = factoryHome(code); // the data: runs, records, logins, projects, settings
   if (command === 'home') return void console.log(root);
@@ -77,6 +81,7 @@ async function main(): Promise<void> {
       },
       imageVersion: () => { try { return sh('docker', ['image', 'inspect', '-f', '{{index .Config.Labels "df.release"}}', 'dark-factory:latest']).trim() || undefined; } catch { return undefined; } },
       pull: (ref) => { execFileSync('docker', ['pull', ref], { stdio: 'inherit' }); execFileSync('docker', ['tag', ref, 'dark-factory:latest']); },
+      layers: { added: () => localTools.added(to), labelled: localTools.labelled, build: (base, names, tag) => localTools.build(to, base, names, tag) },
       say: (m) => console.log(m),
     }, { code, home: to, login: values.login, rebuild: values.rebuild,
       release: existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined });
@@ -85,6 +90,18 @@ async function main(): Promise<void> {
   if (command === 'login') {
     if (!process.stdin.isTTY) throw new Usage('login needs a real terminal: it opens the tool\'s own sign-in');
     return void (process.exitCode = login({ root, commands: LOGIN_COMMAND, prepare: privateLoginDir, available: imageHas, run: runInteractive, say: (m) => console.log(m) }, need(first)));
+  }
+  if (command === 'tool') {
+    const release = existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined;
+    const deps: ToolDeps = {
+      allowed: ['agy'], isExecutable: localTools.isElf, store: (n, f) => localTools.store(root, n, f), drop: (n) => localTools.drop(root, n),
+      added: () => localTools.added(root), labelled: localTools.labelled, build: (base, names, tag) => localTools.build(root, base, names, tag),
+      pull: (ref) => { execFileSync('docker', ['pull', ref], { stdio: 'inherit' }); execFileSync('docker', ['tag', ref, 'dark-factory:latest']); },
+      say: (m) => console.log(m),
+    };
+    if (first === 'add') return void addTool(deps, release?.image, need(second), resolve(need(third)));
+    if (first === 'remove') return void removeTool(deps, release?.image, need(second));
+    throw new Usage(USAGE);
   }
   if (command === 'migrate') {
     const to = process.env.FACTORY_HOME ? resolve(process.env.FACTORY_HOME) : join(homedir(), '.dark-factory');

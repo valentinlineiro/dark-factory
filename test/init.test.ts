@@ -13,7 +13,7 @@ function world(over: Partial<InitDeps> = {}) {
   writeFileSync(join(code, 'settings/tools.keys.json'), '{"which":"keys"}');
   const said: string[] = [], built: boolean[] = [], pulled: string[] = [];
   const deps: InitDeps = { node: '24.1.0', docker: () => '27.0', git: () => true, hasImage: () => false, imageVersion: () => undefined, pull: (ref) => { pulled.push(ref); },
-    build: (fromHost) => { built.push(fromHost); }, say: (m) => said.push(m), ...over };
+    build: (fromHost) => { built.push(fromHost); }, layers: { added: () => [], labelled: () => '', build: () => { throw new Error('no tools were added'); } }, say: (m) => said.push(m), ...over };
   return { code, home, said, built, pulled, deps, run: (o: object = {}) => init(deps, { code, home, ...o }) };
 }
 
@@ -98,4 +98,13 @@ test('shouldKeepAgyInTheLoginSettingsWhenTheImageIsBuiltFromThisMachinesCLIs', (
   w.run({ login: true });
   assert.equal(readFileSync(join(w.home, 'settings/tools.json'), 'utf8'), loginTemplate);
   assert.match(w.said.join('\n'), /\(and agy, opencode,/);
+});
+
+test('shouldLayerTheAddedToolsOnTheReleaseImageAndKeepAgyInTheSettingsWhenAgyWasAdded', () => {
+  const built: string[] = [];
+  const w = world({ layers: { added: () => [{ name: 'agy', digest: 'd1' }], labelled: () => '', build: (base, names) => { built.push(`${base} ${names}`); } } });
+  writeFileSync(join(w.code, 'settings/tools.json'), loginTemplate);
+  w.run({ login: true, release });
+  assert.deepEqual(built, [`${release.image} agy`]);
+  assert.equal(readFileSync(join(w.home, 'settings/tools.json'), 'utf8'), loginTemplate);
 });
