@@ -38,7 +38,7 @@ Stage 1 proves the leaf of that tree on one real goal:
 
 ## Constraints
 
-- New standalone project at `/home/valentin/code/active/dark-factory` **(call: name and place)**.
+- New standalone project at `a sibling folder named dark-factory` **(call: name and place)**.
 - The factory uses whatever the user already has: it is not tied to one vendor and requires no new API keys (user's decision). Found on this machine:
   - `claude` 2.1.332: `-p`, `--json-schema`, `--model`.
   - `agy` 1.5.16 (Antigravity): `-p`, `--json-schema`, `--model`, `--print-timeout`; Gemini models.
