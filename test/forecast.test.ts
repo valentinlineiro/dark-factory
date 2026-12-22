@@ -63,3 +63,10 @@ test('shouldNotLetAnEmptyScopeCoverEveryModelOrLetControlCharactersIntoTheMessag
   assert.equal(refusal([week(0, '')], 'claude-x'), 'quota says nothing about claude-x');
   assert.doesNotMatch(refusal([week(5, 'all models', 'Dec 26\u001b[2J')], 'm') ?? '', /\u001b/);
 });
+
+test('shouldCoverEveryModelNamedInAGroupScopeButNotOthers', () => {
+  const group = week(50, 'Claude and GPT models');
+  assert.equal(refusal([group], 'gpt-5'), null);
+  assert.equal(refusal([group], 'claude-opus'), null);
+  assert.match(refusal([group], 'gemini-4') ?? '', /says nothing/); // "and" and "models" name nothing
+});

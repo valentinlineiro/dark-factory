@@ -56,5 +56,5 @@ test('shouldPrintOneLinePerLimitWithWhatIsLeftAndWhenItResets', async () => {
   assert.equal(out.length, 6);
   assert.match(out[0]!, /^claude\s+all models\s+five-hour\s+93% left {2}resets Dec 22, 6:50pm/);
   assert.match(out[2]!, /^agy\s+Gemini Models\s+weekly\s+0% left {2}resets 2026-12-23/);
-  assert.match(out[3]!, /five-hour\s+off left/);
+  assert.match(out[3]!, /five-hour\s+off$/);
 });
