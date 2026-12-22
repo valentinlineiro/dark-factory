@@ -82,7 +82,7 @@ test('shouldRefuseToShipWhenTheRepositoryIsNotOnTheAllowlist', () => {
     'https://evil.example/github.com/me/piano-coach.git', 'https://github.com.evil.example/me/piano-coach.git', 'http://github.com/me/piano-coach.git',
     'https://github.com/me/piano-coach/../other.git', ''])
     assert.match(shipRefusal(url, allowed) ?? '', /not on the factory's shipping allowlist/, url);
-  assert.match(shipRefusal('https://github.com/me/meridian.git') ?? '', /allowlist/); // the real list holds neither hub-governed repo
+  assert.match(shipRefusal('https://github.com/me/meridian.git') ?? '', /allowlist/); // nothing is registered by default
 });
 
 test('shouldRefuseToMakeAShippingCommitWhenTheRemoteIsNotOnTheAllowlist', () => {

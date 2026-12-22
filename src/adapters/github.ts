@@ -23,10 +23,10 @@ const run = (file: string, args: string[], cwd?: string, extra: NodeJS.ProcessEn
   { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...extra } }).trim();
 
 /** What must hold before a run that may ship: returns where it would push. */
-export function checkShip(repo: string, branch: string, base: string, acceptSecretsExposure = false, auth: Auth | null = null): string {
+export function checkShip(repo: string, branch: string, base: string, acceptSecretsExposure = false, auth: Auth | null = null, refuse: (url: string) => string | null = shipRefusal): string {
   const url = run('git', ['remote', 'get-url', 'origin'], repo);
   if (!/github\.com[:/]/.test(url)) throw new Error(`${repo}: origin is not on GitHub`);
-  const refusal = shipRefusal(url);
+  const refusal = refuse(url);
   if (refusal) throw new Error(`${repo}: ${refusal}`);
   let env: NodeJS.ProcessEnv = {};
   if (auth) { // the app: asking for its token is the check, and only https carries it
@@ -44,7 +44,7 @@ export function checkShip(repo: string, branch: string, base: string, acceptSecr
 /**
  * Makes the factory's own clone of a shipping repository current, so a run starts from origin's head: clones it when
  * it is missing, else fast-forwards it. Never touches a clone that has work of its own, and never clones a repository
- * the allowlist does not name. `url` is needed only to clone.
+ * the registry does not name. `url` is needed only to clone.
  */
 export function syncRepo(repo: string, branch: string, url: string | undefined, auth: Auth, refuse: (url: string) => string | null = shipRefusal): void {
   const cloning = !existsSync(repo);
