@@ -52,7 +52,7 @@ export function init(deps: InitDeps, { code, home, login = false, rebuild = fals
     deps.build(login);
   }
   deps.say(login
-    ? `\nNext:\n  scripts/login.sh claude   (and agy, opencode, as your settings use them)\n  src/cli.ts doctor\n  src/cli.ts ui`
+    ? `\nNext:\n  src/cli.ts login claude   (and agy, opencode, as your settings use them)\n  src/cli.ts doctor\n  src/cli.ts ui`
     : `\nNext:\n  export ANTHROPIC_API_KEY=…   and the key of the builder's provider (see README: API keys), or put them in ${join(home, 'keys.env')}\n  src/cli.ts doctor\n  add ${join(home, 'projects/<name>.json')} for each repository (see projects/piano-coach.json), then: src/cli.ts ui`);
   return { ok: true };
 }

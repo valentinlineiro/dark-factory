@@ -1,5 +1,5 @@
 // Runs one command in a throwaway container. No shell anywhere on the way.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 
 export interface Mount { host: string; path: string; readOnly: boolean }
@@ -38,6 +38,15 @@ const proxyUrl = `http://${PROXY}:3128`;
 export const AGENT_ENV: Record<string, string> = {
   HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl, HTTP_PROXY: proxyUrl, http_proxy: proxyUrl, NODE_USE_ENV_PROXY: '1',
 };
+
+/** Runs a command in the agent image on the user's own terminal, with `home` as the tool's home. Only for signing in: the network is Docker's default. */
+export function runInteractive(home: string, argv: string[]): number {
+  try { execFileSync('docker', ['image', 'inspect', IMAGE], { stdio: 'ignore' }); }
+  catch { throw new Error(`the agent image ${IMAGE} is not here: run factory init`); } // else docker would try to pull it from a public registry
+  const result = spawnSync('docker', ['run', '-it', '--rm', '--cap-drop=ALL', '--security-opt=no-new-privileges', '-v', `${resolve(home)}:/home/agent`, IMAGE, ...argv], { stdio: 'inherit' });
+  if (result.error) throw result.error;
+  return result.status ?? 1;
+}
 
 const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 

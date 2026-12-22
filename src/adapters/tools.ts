@@ -7,6 +7,13 @@ import { removeContainersUsing } from './docker.ts';
 
 export type ToolName = 'claude' | 'agy' | 'opencode';
 
+/** What signs each tool in, inside the agent image. `agy` signs in on its first interactive start: quit once it has. */
+export const LOGIN_COMMAND: Record<ToolName, string[]> = {
+  claude: ['claude', 'auth', 'login'],
+  agy: ['agy'],
+  opencode: ['opencode', 'auth', 'login', '--standalone'],
+};
+
 /** 'read' roles also get read-only mounts: that, not these flags, is the guarantee. */
 export function toolCommand(tool: ToolName, model: string, prompt: string, images: string[], access: 'read' | 'write'): string[] {
   const write = access === 'write';

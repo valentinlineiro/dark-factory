@@ -21,7 +21,7 @@ beside the checkout. Upgrading is then `git pull`.
 
 ## API keys instead of logins
 
-By default each tool signs in with an account (`scripts/login.sh`), and a copy of that login goes into every agent
+By default each tool signs in with an account (`factory login <tool>`), and a copy of that login goes into every agent
 container. To use pay-per-token API keys instead, which does not put a subscription behind an unattended pipeline,
 start from `settings/tools.keys.json`: copy it to `<home>/settings/tools.json`. It sets `"auth": {"claude": "key",
 "opencode": "key"}`, and its roles use Claude for the definer, judge and attacker and OpenCode for the builder
@@ -58,9 +58,9 @@ other way: your own account logins and the CLIs installed on this machine, as in
 ## Setup
 
     scripts/build-image.sh          # again after an agent CLI updates
-    scripts/login.sh claude         # in a real terminal
-    scripts/login.sh agy            # quit once signed in
-    scripts/login.sh opencode       # your OpenCode account
+    src/cli.ts login claude         # in a real terminal
+    src/cli.ts login agy            # quit once signed in
+    src/cli.ts login opencode       # your OpenCode account
     scripts/probe.sh <tool> <model>
     src/cli.ts doctor               # asks every configured tool and model one question, as a run would
 

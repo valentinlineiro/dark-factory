@@ -1,7 +1,7 @@
 // Where the factory keeps what is yours: runs, records, logins, projects, settings. The checkout holds only code.
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { holder } from './lock.ts';
 
 /** What one person's use of the factory leaves behind, and `migrate` moves out of a checkout. */
@@ -58,4 +58,9 @@ export function migrate(code: string, home: string): string[] {
   }
   if (existsSync(join(code, 'projects'))) cpSync(join(code, 'projects'), join(home, 'projects'), { recursive: true });
   return [...moved, ...(existsSync(join(home, 'projects')) ? ['projects (copied)'] : [])];
+}
+
+/** The folder of one tool's login and every folder above it up to the data home, private to the user (the login is a credential). */
+export function privateLoginDir(dir: string): void {
+  for (const d of [dirname(dirname(dir)), dirname(dir), dir]) { mkdirSync(d, { recursive: true, mode: 0o700 }); chmodSync(d, 0o700); }
 }

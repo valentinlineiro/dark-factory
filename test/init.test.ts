@@ -41,7 +41,7 @@ test('shouldUseTheLoginSettingsAndTheHostsCLIsWhenAskedForLogin', () => {
   w.run({ login: true });
   assert.equal(readFileSync(join(w.home, 'settings/tools.json'), 'utf8'), '{"which":"login"}');
   assert.deepEqual(w.built, [true]);
-  assert.match(w.said.join('\n'), /login\.sh/);
+  assert.match(w.said.join('\n'), /cli\.ts login claude/);
 });
 
 test('shouldKeepSettingsAndSkipABuiltImageWhenRunAgainUnlessToldToRebuild', () => {
