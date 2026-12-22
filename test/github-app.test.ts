@@ -20,7 +20,7 @@ const NOW = Date.parse('2026-12-22T10:00:00Z');
 const github = () => {
   const asked: { url: string; headers: string[]; body: any }[] = [];
   const post: Post = (url, headers, body) => {
-    asked.push({ url, headers, body: JSON.parse(body) });
+    asked.push({ url, headers, body: JSON.parse(body!) });
     return JSON.stringify({ token: `t${asked.length}`, expires_at: new Date(NOW + 3_600_000 * asked.length).toISOString() });
   };
   return { asked, post };
@@ -102,7 +102,7 @@ test('shouldRefuseAnSshOriginWhenShippingWithTheApp', () => {
   execFileSync('git', ['init', '-q', repo]);
   execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'git@github.com:valentinlineiro/piano-coach.git']);
   const never = () => { throw new Error('asked for a token'); };
-  assert.throws(() => checkShip(repo, 'main', 'x', false, never), /https url/);
+  assert.throws(() => checkShip(repo, 'main', 'x', false, never, () => null), /https url/); // registered
 });
 
 // ---- syncRepo: the factory's own clone follows origin ----

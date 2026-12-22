@@ -10,8 +10,8 @@ import { homedir } from 'node:os';
 export interface App { appId: string; installationId: string; keyFile: string }
 /** The extra environment `gh` and `git` need to act on one repository (`owner/name`). */
 export type Auth = (slug: string) => NodeJS.ProcessEnv;
-/** One HTTPS POST, synchronous because the git and gh calls it feeds are. Returns the response body. */
-export type Post = (url: string, headers: string[], body: string) => string;
+/** One HTTPS request, synchronous because the git and gh calls it feeds are: a POST with a body, else a GET. Returns the response body. */
+export type Post = (url: string, headers: string[], body?: string) => string;
 
 const b64 = (v: string | Buffer) => Buffer.from(v).toString('base64url');
 
@@ -40,7 +40,7 @@ export const curlPost: Post = (url, headers, body) => {
   try {
     return execFileSync('curl', ['-sS', '--fail-with-body', '--max-time', '30', '-K', '-'], {
       encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
-      input: [`url = "${url}"`, ...headers.map((h) => `header = "${h}"`), `data = "${body.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`].join('\n'),
+      input: [`url = "${url}"`, ...headers.map((h) => `header = "${h}"`), ...(body === undefined ? [] : [`data = "${body.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`])].join('\n'),
     });
   } catch (error) { // curl's own words and GitHub's reply (never the command line, which holds nothing secret anyway)
     const { stderr, stdout, message } = error as { stderr?: string; stdout?: string; message: string };
@@ -71,4 +71,15 @@ export function appAuth(app: App, post: Post = curlPost, clock: () => number = (
     // git reads this config from the environment, so the token is in no argument and in no file.
     return { GH_TOKEN: hit.token, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: header };
   };
+}
+
+/** The `owner/name` of every repository the app is installed on (the first hundred): the owner's own answer, given in GitHub's settings. */
+export function installedRepos(app: App, post: Post = curlPost, clock: () => number = () => Date.now()): string[] {
+  const headers = (auth: string) => [`Authorization: ${auth}`, 'Accept: application/vnd.github+json', 'X-GitHub-Api-Version: 2022-11-28'];
+  const { token } = JSON.parse(post(`https://api.github.com/app/installations/${app.installationId}/access_tokens`,
+    headers(`Bearer ${appJwt(app, Math.floor(clock() / 1000))}`), JSON.stringify({ permissions: { metadata: 'read' } })));
+  if (typeof token !== 'string' || !token) throw new Error('GitHub gave no token to list the installation');
+  const { repositories } = JSON.parse(post('https://api.github.com/installation/repositories?per_page=100', headers(`Bearer ${token}`)));
+  if (!Array.isArray(repositories)) throw new Error('GitHub gave no list of repositories');
+  return repositories.map((r: { full_name: string }) => r.full_name);
 }

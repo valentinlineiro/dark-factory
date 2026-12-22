@@ -6,11 +6,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
-import { factoryHome, migrate, settingsFile } from './adapters/home.ts';
+import { factoryHome, migrate, repoOf, settingsFile } from './adapters/home.ts';
 import { prepareHome } from './adapters/tools.ts';
 import { loadKeys } from './adapters/keys.ts';
 import { checkShip, githubRemote, syncRepo } from './adapters/github.ts';
-import { appAuth, readApp } from './adapters/github-app.ts';
+import { appAuth, installedRepos, readApp } from './adapters/github-app.ts';
+import { registered, saveRegistered } from './adapters/registry.ts';
+import { shipRefusal } from './domain/ship.ts';
+import { register, unregister } from './application/register.ts';
 import { readRecord, summary } from './adapters/record.ts';
 import { popup, printable } from './adapters/notify.ts';
 import { loadState, runDir } from './adapters/store.ts';
@@ -40,6 +43,8 @@ factory untry
 factory record
 factory doctor
 factory init [--login] [--rebuild]
+factory register <owner/repo> [--project <name>] [--branch main] [--workflow deploy.yml]
+factory unregister <owner/repo>
 factory home
 factory migrate
 factory prune [--days 14] [--dry-run]
@@ -83,17 +88,18 @@ async function main(): Promise<void> {
   loadKeys(root); // keys.env, for tools set to "key"
   const app = readApp(root); // <home>/github-app.json: shipping with a GitHub App instead of the user's gh login
   const auth = app ? appAuth(app) : null;
+  const refuse = (url: string) => shipRefusal(url, registered(root)); // read each time: `unregister` bites at once
   // Every container gets a memory cap, so a runaway build is killed instead of the machine.
   const runContainer: RunContainer = (req) => unlimited({ memory: `${settings.limits.memoryGb ?? 6}g`, ...req });
   const deps: Deps = {
     root, run: (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); }, remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
     say: (message) => console.log(printable(message)),
     notify: popup,
-    sync: auth ? (repo, ship) => syncRepo(repo, ship.branch, ship.url, auth) : undefined,
-    checkShip: (repo, branch, base, exposure) => checkShip(repo, branch, base, exposure, auth),
+    sync: auth ? (repo, ship) => syncRepo(repo, ship.branch, ship.url, auth, refuse) : undefined,
+    checkShip: (repo, branch, base, exposure) => checkShip(repo, branch, base, exposure, auth, refuse),
     remote: (dir) => {
       const { ship } = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
-      return githubRemote(join(dir, 'host.git'), ship.url, ship.branch, ship.workflow, 'gh', 'deploy', undefined, auth);
+      return githubRemote(join(dir, 'host.git'), ship.url, ship.branch, ship.workflow, 'gh', 'deploy', refuse, auth);
     },
     settings,
   };
@@ -144,6 +150,14 @@ async function main(): Promise<void> {
     }
     case 'recheck': await recheck(deps, runDir(root, need(first))); break;
     case 'fix-test': await fixTest(deps, runDir(root, need(first)), need(second)); break;
+    case 'register': {
+      if (!app || !auth) throw new Usage('register needs the GitHub App: see "Credentials" in the README');
+      register({ root, installed: () => installedRepos(app), registered: () => registered(root), save: (l) => saveRegistered(root, l),
+        repoOf: (n) => repoOf(root, code, n), clone: (repo, branch, url) => syncRepo(repo, branch, url, auth, refuse), say: deps.say },
+        need(first), { name: values.project, branch: values.branch, workflow: values.workflow });
+      break;
+    }
+    case 'unregister': unregister({ registered: () => registered(root), save: (l) => saveRegistered(root, l), say: deps.say }, need(first)); break;
     case 'ship': await shipNow(deps, runDir(root, need(first)), values.project); break;
     case 'stop': await stopRun(deps, runDir(root, need(first))); break; // takes the run itself, after ending whoever has it
     case 'rollback': await rollbackRun(deps, runDir(root, need(first))); break;

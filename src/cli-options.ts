@@ -2,5 +2,5 @@
 export const OPTIONS = {
   project: { type: 'string' }, 'add-runs': { type: 'string' }, 'add-hours': { type: 'string' },
   rule: { type: 'string', multiple: true }, redefine: { type: 'boolean' }, run: { type: 'boolean' }, port: { type: 'string' }, days: { type: 'string' }, 'dry-run': { type: 'boolean' },
-  login: { type: 'boolean' }, rebuild: { type: 'boolean' },
+  branch: { type: 'string' }, workflow: { type: 'string' }, login: { type: 'boolean' }, rebuild: { type: 'boolean' },
 } as const;
