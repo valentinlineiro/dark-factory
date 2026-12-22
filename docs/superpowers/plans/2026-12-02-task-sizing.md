@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work only in the worktree `/home/valentin/code/active/dark-factory-sizing`, branch `feat/task-sizing`. A live run reads the main checkout's `prompts/`.
+- Work only in the worktree `../dark-factory-sizing`, branch `feat/task-sizing`. A live run reads the main checkout's `prompts/`.
 - No new dependencies. Tests are named `shouldXWhenY`. Agent output is untrusted: read it with `readOutput`.
 - The reply is `{"status":"defined","size":"bug"|"full"}`. The fixer's reply stays `{"status":"defined"}`.
 - Unchanged: project checks, rehearsal, attacker, confidence, protected paths, screen sizes.
