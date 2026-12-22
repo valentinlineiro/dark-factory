@@ -13,7 +13,7 @@ import { kindNote, type Project, type VerifyDeps } from './verify.ts';
 
 /** The checkout: prompts and the like. The user's data is `deps.root`. */
 const code = new URL('../../', import.meta.url).pathname;
-export interface Settings { limits: Limits & { stepMinutes: number; builderMinutes?: number; shipAgentRuns?: number; memoryGb?: number; minFreeGb?: number }; roles: Record<Role, Pick[]>; egress: string[]; auth?: Partial<Record<ToolName, Auth>> }
+export interface Settings { limits: Limits & { stepMinutes: number; builderMinutes?: number; shipAgentRuns?: number; memoryGb?: number; minFreeGb?: number; quotaReserve?: number }; roles: Record<Role, Pick[]>; egress: string[]; auth?: Partial<Record<ToolName, Auth>> }
 export interface Deps {
   root: string; settings: Settings; run: RunContainer; remove: (name: string) => void;
   home: AgentDeps['home']; say: (message: string) => void;
@@ -22,6 +22,8 @@ export interface Deps {
   /** Brings the repository to origin's head before a run starts from it (the GitHub App setup, where nobody pulls by hand). */
   sync?: (repo: string, ship: { branch: string; url?: string }) => void;
   checkShip: (repo: string, branch: string, base: string, acceptSecretsExposure?: boolean) => string;
+  /** Why the quota would not cover a run of up to this many agent attempts, or null; left out where nothing is metered (tests). */
+  quotaShort?: (attempts: number) => Promise<string | null>;
 }
 
 

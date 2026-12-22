@@ -137,6 +137,8 @@ export async function approve(deps: Deps, dir: string): Promise<void> {
     return drive(deps, dir);
   }
   criteria(dir, 'done');
+  const short = await deps.quotaShort?.(state.maxAgentRuns - state.agentRuns);
+  if (short) throw new Error(short);
   freeze(dir);
   apply(dir, state, { type: 'approved' });
   deps.say(`Approved. Start with: factory run ${state.id}`);

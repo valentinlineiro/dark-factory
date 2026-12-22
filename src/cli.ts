@@ -33,6 +33,8 @@ import { doctor, plainReason, stamp, staleness, type Stamp } from './application
 import { check } from './application/check.ts';
 import { costLines, lines, parseUsage, quota } from './application/quota.ts';
 import { metered } from './application/meter.ts';
+import { fits } from './application/forecast.ts';
+import { RESERVE, type Reading } from './domain/forecast.ts';
 import { costs } from './domain/usage.ts';
 import { appendUsage, readUsage } from './adapters/usage.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
@@ -142,9 +144,16 @@ async function main(): Promise<void> {
   const usageWindows = async (tool: string, req: ContainerRequest) => {
     try { const text = await usageIn(tool as ToolName, req.mounts.filter((m) => m.path === '/home/agent'), req.secretEnv); return text === null ? null : parseUsage(tool as ToolName, text); } catch { return null; }
   };
+  /** A tool's limits for the forecast: 'free' when it has none to read, null when it cannot be read (including not signed in). */
+  const readingOf = async (t: string): Promise<Reading> => {
+    if (!USAGE_COMMAND[t as ToolName]) return 'free';
+    if (unauthenticated(root, t as ToolName, authOf(t as ToolName))) return null;
+    return parseUsage(t as ToolName, (await usageText(t as ToolName))!);
+  };
   const deps: Deps = {
-    root, run: metered(rawRun, { network: AGENT_NETWORK, read: usageWindows, record: (line) => appendUsage(root, line) }), remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
+    root, run: metered(rawRun, { network: AGENT_NETWORK, reserve: settings.limits.quotaReserve ?? RESERVE, read: usageWindows, record: (line) => appendUsage(root, line) }), remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
     say: (message) => console.log(printable(message)),
+    quotaShort: (attempts) => fits({ costs: costs(readUsage(root)), reserve: settings.limits.quotaReserve ?? RESERVE, read: readingOf }, settings.roles, attempts),
     notify: popup,
     sync: auth ? (repo, ship) => syncRepo(repo, ship.branch, ship.url, auth, refuse) : undefined,
     checkShip: (repo, branch, base, exposure) => checkShip(repo, branch, base, exposure, auth, refuse),

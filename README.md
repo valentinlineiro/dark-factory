@@ -79,6 +79,11 @@ unknown, never as 100%. The account's quota is shared with whatever else uses th
 Every `claude` and `agy` attempt is measured: the same reading before and after it, in the attempt's own home, goes to
 `records/usage.jsonl`, and `factory quota` shows the mean percent an attempt costs per tool, role and limit. The mean is of the
 sum, since the readings are whole percents; it runs high while you use the same account yourself, which is the safe side.
+The quota is kept for you: `limits.quotaReserve` (default 20) is the percent of the week the factory leaves alone.
+`factory approve` stops, and says when the limit resets, if some role has no tool whose weekly quota covers the run's worst case
+(`agentRuns` attempts × the measured cost of an attempt, or an assumed 2% until some are measured) and still leaves the reserve.
+A tool with nothing to read (OpenCode's free model) never blocks. Before each `claude` or `agy` attempt the same reading is taken:
+below the reserve, with the five-hour window empty, or unreadable, the attempt does not start and the role moves to its next tool.
 
 Which tool and model each role uses, and the limits: `settings/tools.json`. Run `doctor` after editing it or signing in: it asks no model, so it is free and gives the same answer every time
 (exit 1 when a role has no ready tool, or no tool outside the builder's vendor can attack it). Run `doctor --probe` after an
