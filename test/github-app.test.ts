@@ -151,3 +151,10 @@ test('shouldNotCloneARepositoryOffTheAllowlist', () => {
 test('shouldAskToSetShipUrlWhenTheRepoIsMissingAndHasNone', () => {
   assert.throws(() => syncRepo('/nonexistent/x', 'main', undefined, noAuth, allow), /no ship.url/);
 });
+
+test('shouldNotUpdateAnExistingCloneWhoseOriginIsOffTheAllowlist', () => {
+  const o = origin(); syncRepo(o.repo, 'main', o.bare, noAuth, allow);
+  const before = sh(o.repo, 'rev-parse', 'HEAD'); o.push();
+  assert.throws(() => syncRepo(o.repo, 'main', undefined, () => { throw new Error('asked for a token'); }), /allowlist/);
+  assert.equal(sh(o.repo, 'rev-parse', 'HEAD'), before);
+});

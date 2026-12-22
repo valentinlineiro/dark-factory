@@ -1008,3 +1008,10 @@ test('shouldBringTheRepositoryToOriginBeforeTheRunStartsFromIt', async () => {
   assert.deepEqual(calls, [`${s.repo} main`]);
   assert.notEqual(loadState(dir).baseCommit, before); // the run started from what sync brought, not from what was there
 });
+
+test('shouldStartNoRunWhenTheSyncRefuses', async () => {
+  const s = setup({ confidence: 90 });
+  s.deps.sync = () => { throw new Error('has uncommitted changes'); };
+  await assert.rejects(create(s), /uncommitted changes/);
+  assert.equal(existsSync(join(s.root, 'runs')) ? readdirSync(join(s.root, 'runs')).length : 0, 0);
+});
