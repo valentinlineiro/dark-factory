@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, runInteractive, type RunContainer } from './adapters/docker.ts';
+import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
 import { factoryHome, migrate, privateLoginDir, repoOf, settingsFile } from './adapters/home.ts';
 import { LOGIN_COMMAND, prepareHome } from './adapters/tools.ts';
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
   }
   if (command === 'login') {
     if (!process.stdin.isTTY) throw new Usage('login needs a real terminal: it opens the tool\'s own sign-in');
-    return void (process.exitCode = login({ root, commands: LOGIN_COMMAND, prepare: privateLoginDir, run: runInteractive, say: (m) => console.log(m) }, need(first)));
+    return void (process.exitCode = login({ root, commands: LOGIN_COMMAND, prepare: privateLoginDir, available: imageHas, run: runInteractive, say: (m) => console.log(m) }, need(first)));
   }
   if (command === 'migrate') {
     const to = process.env.FACTORY_HOME ? resolve(process.env.FACTORY_HOME) : join(homedir(), '.dark-factory');
