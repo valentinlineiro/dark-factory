@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
 import { factoryHome, migrate, privateLoginDir, repoOf, settingsFile } from './adapters/home.ts';
-import { LOGIN_COMMAND, prepareHome } from './adapters/tools.ts';
+import { LOGIN_COMMAND, prepareHome, unauthenticated } from './adapters/tools.ts';
 import { loadKeys } from './adapters/keys.ts';
 import { checkShip, githubRemote, syncRepo } from './adapters/github.ts';
 import { appAuth, installedRepos, readApp } from './adapters/github-app.ts';
@@ -28,7 +28,8 @@ import { init } from './application/init.ts';
 import { login } from './application/login.ts';
 import { addTool, removeTool, type ToolDeps } from './application/local-tools.ts';
 import * as localTools from './adapters/local-tools.ts';
-import { doctor, stamp, staleness, type Stamp } from './application/doctor.ts';
+import { doctor, plainReason, stamp, staleness, type Stamp } from './application/doctor.ts';
+import { check } from './application/check.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -44,7 +45,7 @@ factory stop <run>
 factory try <run>
 factory untry
 factory record
-factory doctor
+factory doctor [--probe]
 factory init [--login] [--rebuild]
 factory login claude|agy|opencode
 factory tool add agy <path-to-binary>
@@ -196,8 +197,16 @@ async function main(): Promise<void> {
       break;
     }
     case 'doctor': {
-      const { probes, problems } = await doctor(deps, deps.settings.roles);
-      for (const p of probes) console.log(`${p.ok ? 'ok  ' : 'FAIL'} ${p.role.padEnd(8)} ${p.pick.tool} ${p.pick.model}${p.ok ? ` (${Math.round(p.ms / 1000)}s)` : `: ${p.reason}`}`);
+      if (!values.probe) { // no model is asked: the image, the sign-ins and the roles
+        const { tools, problems } = check({ inImage: imageHas, unauthenticated: (t) => unauthenticated(root, t, settings.auth?.[t] ?? 'login') }, deps.settings.roles);
+        for (const t of tools) console.log(`${t.ready ? 'ok  ' : 'FAIL'} ${t.tool.padEnd(9)} ${t.detail}`);
+        for (const problem of problems) console.log(`! ${problem}`);
+        if (!problems.length) console.log('Nothing asked of any model. "factory doctor --probe" asks each one a question (it spends quota).');
+        if (problems.some((p) => p.includes('no tool is ready') || p.includes('outside the builder'))) process.exitCode = 1;
+        break;
+      }
+      const { probes, problems } = await doctor({ ...deps, say: () => {} }, deps.settings.roles); // the verdict is the output, not each attempt
+      for (const p of probes) console.log(`${p.ok ? 'ok  ' : 'FAIL'} ${p.role.padEnd(8)} ${p.pick.tool} ${p.pick.model}${p.ok ? ` (${Math.round(p.ms / 1000)}s)` : `: ${plainReason(p.reason)}`}`);
       for (const problem of problems) console.log(`! ${problem}`);
       mkdirSync(join(root, 'records'), { recursive: true });
       writeFileSync(doctorFile, JSON.stringify(stamp(deps.settings.roles, { probes, problems })));

@@ -96,6 +96,16 @@ export const KEY_ENV: Record<ToolName, string[]> = {
 };
 export type Auth = 'login' | 'key';
 
+/** Why a tool cannot authenticate, as what to do, or null: a login holding its credential file, or at least one of its key variables. */
+export function unauthenticated(root: string, tool: ToolName, auth: Auth = 'login', env: NodeJS.ProcessEnv = process.env): string | null {
+  if (auth === 'key') {
+    const { missing } = keyUse(tool, env);
+    return missing ?? null;
+  }
+  const login = join(root, 'logins', tool), files = tool === 'opencode' ? [OPENCODE_DB] : CREDENTIALS[tool];
+  return files.every((f) => safeFile(login, f)) ? null : `not signed in: run factory login ${tool}`;
+}
+
 /** Which of the tool's key variables are set, or why none can be used. */
 export function keyUse(tool: ToolName, env: NodeJS.ProcessEnv): { secretEnv: string[]; missing?: string } {
   if (!KEY_ENV[tool].length) return { secretEnv: [], missing: `${tool} has no API-key mode: set its auth to "login"` };

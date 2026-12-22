@@ -1,5 +1,6 @@
-// Asks each configured tool and model one trivial question, the way a run would, so a model that
-// was withdrawn or a quota that ran out shows up before a run is started, not an hour into it.
+// `doctor --probe`: asks each configured tool and model one trivial question, the way a run would, so a model that
+// was withdrawn or a quota that ran out shows up before a run is started, not an hour into it. It spends quota: plain
+// `doctor` (check.ts) does not ask any model.
 import { runRole, type AgentDeps, type Pick } from './agent.ts';
 import type { Role } from '../domain/run.ts';
 
@@ -33,6 +34,17 @@ export async function doctor(deps: Omit<AgentDeps, 'picks'>, roles: Record<Role,
   return { probes, problems };
 }
 
+/** What a failed probe says in a few words (the provider's own answer is long and often JSON). */
+export function plainReason(reason: string): string {
+  const text = reason.replace(/\s+/g, ' ');
+  const resets = /resets? in (\d+h ?\d*m?)/i.exec(text)?.[1];
+  if (/quota|RESOURCE_EXHAUSTED|rate.?limit|\b429\b/i.test(text)) return `quota used up${resets ? `, resets in ${resets}` : ''}`;
+  if (/not logged in|\/login|unauthori[sz]ed|\b401\b|invalid api key|no key/i.test(text)) return `not signed in (${/no key/i.test(text) ? 'set its key' : 'factory login <tool>'})`;
+  if (/model.*(unavailable|not found|unknown)|unknown model/i.test(text)) return 'model not available';
+  if (/unexpected answer|unusable answer/i.test(text)) return 'answered, but not as asked';
+  return text.replace(/^error:\s*/i, '').slice(0, 100);
+}
+
 export interface Stamp { at: string; roles: string; problems: string[] }
 const WEEK = 7 * 86_400_000;
 
@@ -42,8 +54,8 @@ export const stamp = (roles: Record<Role, Pick[]>, findings: Findings, now = Dat
 
 /** A line to show before work starts when the last `doctor` cannot be relied on; null when it can. */
 export function staleness(last: Stamp | null, roles: Record<Role, Pick[]>, now = Date.now()): string | null {
-  if (!last) return 'Tools not checked yet: run "factory doctor".';
-  if (last.roles !== JSON.stringify(roles)) return 'The tools or models changed since "factory doctor" last ran: run it again.';
-  if (now - Date.parse(last.at) > WEEK) return `"factory doctor" last ran on ${last.at.slice(0, 10)}: run it again.`;
-  return last.problems.length ? `"factory doctor" found: ${last.problems.join('; ')}.` : null;
+  if (!last) return 'Tools not asked yet: run "factory doctor --probe".';
+  if (last.roles !== JSON.stringify(roles)) return 'The tools or models changed since "factory doctor --probe" last ran: run it again.';
+  if (now - Date.parse(last.at) > WEEK) return `"factory doctor --probe" last ran on ${last.at.slice(0, 10)}: run it again.`;
+  return last.problems.length ? `"factory doctor --probe" found: ${last.problems.join('; ')}.` : null;
 }

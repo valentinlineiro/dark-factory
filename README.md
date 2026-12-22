@@ -48,7 +48,8 @@ You need Node 24, Docker, git, and an API key from Anthropic and from one more p
 
     src/cli.ts init                 # checks the machine, makes ~/.dark-factory with starter settings, builds the image
     export ANTHROPIC_API_KEY=…      # and OPENAI_API_KEY or GEMINI_API_KEY for the builder, or put them in ~/.dark-factory/keys.env
-    src/cli.ts doctor               # every tool and model must answer
+    src/cli.ts doctor               # every tool must be in the image and signed in; asks no model
+    src/cli.ts doctor --probe       # then every model must answer (spends quota)
     src/cli.ts ui                   # then add a project file for your repository (below) and start a run
 
 `init` is safe to run again: it keeps your settings and skips an image that is already built (`--rebuild` builds it again).
@@ -69,12 +70,14 @@ You are trusting that binary with the login a run holds, as with any CLI in the 
     src/cli.ts login agy            # quit once signed in
     src/cli.ts login opencode       # your OpenCode account
     scripts/probe.sh <tool> <model>
-    src/cli.ts doctor               # asks every configured tool and model one question, as a run would
+    src/cli.ts doctor               # no model is asked: each tool in the image and signed in, each role has a tool
+    src/cli.ts doctor --probe       # asks every configured tool and model one question, as a run would
 
-Which tool and model each role uses, and the limits: `settings/tools.json`. Run `doctor` after editing it, after an agent CLI
-updates, and before leaving a run unattended: free and preview models are withdrawn or run out of quota without notice.
-It names each one that fails, and warns when a role is down to one working tool (exit 1 when a role has none).
-It saves its result in `records/doctor.json`, and `new`, `run`, `approve`, `answer`, `recheck` and `fix-test` print a warning
+Which tool and model each role uses, and the limits: `settings/tools.json`. Run `doctor` after editing it or signing in: it asks no model, so it is free and gives the same answer every time
+(exit 1 when a role has no ready tool, or no tool outside the builder's vendor can attack it). Run `doctor --probe` after an
+agent CLI updates and before leaving a run unattended: free and preview models are withdrawn or run out of quota without notice.
+It names each one that fails, in a few words, and warns when a role is down to one working tool (exit 1 when a role has none).
+The probe saves its result in `records/doctor.json`, and `new`, `run`, `approve`, `answer`, `recheck` and `fix-test` print a warning
 (they do not stop) when that result is missing, a week old, found problems, or was for different tools. Only list a tool as judge
 once it passes every probe, including `login-private` and `judge-image`.
 A builder gets `builderMinutes` instead of `stepMinutes`; one that runs out is not retried, and the next
