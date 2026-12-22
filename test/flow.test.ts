@@ -1015,3 +1015,15 @@ test('shouldStartNoRunWhenTheSyncRefuses', async () => {
   await assert.rejects(create(s), /uncommitted changes/);
   assert.equal(existsSync(join(s.root, 'runs')) ? readdirSync(join(s.root, 'runs')).length : 0, 0);
 });
+
+test('shouldNotApproveARunWhoseQuotaWouldNotCoverItAndAskTheBudgetOfAttemptsItMayUse', async () => {
+  const s = setup();
+  const dir = await create(s);
+  const asked: number[] = [];
+  const blocked = { ...s.deps, quotaShort: async (n: number) => { asked.push(n); return 'Not approved: the quota would not cover this run'; } };
+  await assert.rejects(approve(blocked, dir), /Not approved: the quota/);
+  assert.equal(loadState(dir).phase, 'awaiting-approval'); // still waiting: nothing was frozen or approved
+  assert.deepEqual(asked, [loadState(dir).maxAgentRuns - loadState(dir).agentRuns]);
+  await approve({ ...s.deps, quotaShort: async () => null }, dir);
+  assert.equal(loadState(dir).phase, 'building');
+});
