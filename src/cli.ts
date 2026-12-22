@@ -4,10 +4,10 @@ import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, type RunContainer } from './adapters/docker.ts';
+import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, runInteractive, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
-import { factoryHome, migrate, repoOf, settingsFile } from './adapters/home.ts';
-import { prepareHome } from './adapters/tools.ts';
+import { factoryHome, migrate, privateLoginDir, repoOf, settingsFile } from './adapters/home.ts';
+import { LOGIN_COMMAND, prepareHome } from './adapters/tools.ts';
 import { loadKeys } from './adapters/keys.ts';
 import { checkShip, githubRemote, syncRepo } from './adapters/github.ts';
 import { appAuth, installedRepos, readApp } from './adapters/github-app.ts';
@@ -25,6 +25,7 @@ import { beginner, starter } from './web/start.ts';
 import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
 import { init } from './application/init.ts';
+import { login } from './application/login.ts';
 import { doctor, stamp, staleness, type Stamp } from './application/doctor.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
@@ -43,6 +44,7 @@ factory untry
 factory record
 factory doctor
 factory init [--login] [--rebuild]
+factory login claude|agy|opencode
 factory register <owner/repo> [--project <name>] [--branch main] [--workflow deploy.yml]
 factory unregister <owner/repo>
 factory home
@@ -51,6 +53,7 @@ factory prune [--days 14] [--dry-run]
 factory ui [--port 4300]`;
 
 class Usage extends Error {}
+const need = (value: string | undefined) => { if (!value) throw new Usage(USAGE); return value; };
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -79,6 +82,10 @@ async function main(): Promise<void> {
       release: existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined });
     return void (process.exitCode = ok ? 0 : 1);
   }
+  if (command === 'login') {
+    if (!process.stdin.isTTY) throw new Usage('login needs a real terminal: it opens the tool\'s own sign-in');
+    return void (process.exitCode = login({ root, commands: LOGIN_COMMAND, prepare: privateLoginDir, run: runInteractive, say: (m) => console.log(m) }, need(first)));
+  }
   if (command === 'migrate') {
     const to = process.env.FACTORY_HOME ? resolve(process.env.FACTORY_HOME) : join(homedir(), '.dark-factory');
     const moved = migrate(code, to);
@@ -103,7 +110,6 @@ async function main(): Promise<void> {
     },
     settings,
   };
-  const need = (value: string | undefined) => { if (!value) throw new Usage(USAGE); return value; };
   const number = (value: string | undefined) => {
     if (value === undefined) return undefined;
     if (!(Number(value) > 0)) throw new Usage(`not a positive number: ${value}`);
