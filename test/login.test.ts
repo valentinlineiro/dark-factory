@@ -7,11 +7,11 @@ import { login, type LoginDeps } from '../src/application/login.ts';
 import { privateLoginDir } from '../src/adapters/home.ts';
 import { LOGIN_COMMAND } from '../src/adapters/tools.ts';
 
-function world(code = 0) {
+function world(code = 0, has = (_program: string) => true) {
   const said: string[] = [], calls: string[] = [];
   const deps: LoginDeps = {
     root: '/data', commands: { claude: ['claude', 'auth', 'login'], agy: ['agy'] },
-    prepare: (dir) => calls.push(`prepare ${dir}`), run: (dir, argv) => { calls.push(`run ${dir} ${argv.join(' ')}`); return code; }, say: (m) => said.push(m),
+    available: has, prepare: (dir) => calls.push(`prepare ${dir}`), run: (dir, argv) => { calls.push(`run ${dir} ${argv.join(' ')}`); return code; }, say: (m) => said.push(m),
   };
   return { deps, said, calls };
 }
@@ -28,6 +28,13 @@ test('shouldRefuseAToolItDoesNotKnowAndRunNothing', () => {
   assert.throws(() => login(w.deps, '../etc'), /no such tool: \.\.\/etc \(claude, agy\)/);
   assert.throws(() => login(w.deps, 'constructor'), /no such tool/);
   assert.deepEqual(w.calls, []);
+});
+
+test('shouldRefuseAToolTheAgentImageDoesNotHaveAndRunNothing', () => {
+  const w = world(0, (program) => program !== 'agy');
+  assert.throws(() => login(w.deps, 'agy'), /agy is not in the agent image \(Antigravity has no public installer/);
+  assert.deepEqual(w.calls, []);
+  assert.equal(login(w.deps, 'claude'), 0);
 });
 
 test('shouldReportAndPassOnTheExitCodeWhenTheSignInDoesNotFinish', () => {

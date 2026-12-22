@@ -79,3 +79,23 @@ test('shouldPullWhenTheLocalImageIsFromAnOlderRelease', () => {
   w.run({ release });
   assert.deepEqual(w.pulled, [release.image]);
 });
+
+const loginTemplate = JSON.stringify({ roles: { definer: [{ tool: 'claude' }, { tool: 'agy' }], builder: [{ tool: 'agy' }, { tool: 'opencode' }, { tool: 'agy' }] }, egress: ['api.anthropic.com'] });
+
+test('shouldWriteTheLoginSettingsWithoutAgyWhenTheImageIsAReleasesBecauseItHasNoAgy', () => {
+  const w = world();
+  writeFileSync(join(w.code, 'settings/tools.json'), loginTemplate);
+  w.run({ login: true, release });
+  const written = JSON.parse(readFileSync(join(w.home, 'settings/tools.json'), 'utf8'));
+  assert.deepEqual(written.roles, { definer: [{ tool: 'claude' }], builder: [{ tool: 'opencode' }] });
+  assert.deepEqual(written.egress, ['api.anthropic.com']);
+  assert.match(w.said.join('\n'), /without agy[\s\S]*login claude\s+\(and opencode,/);
+});
+
+test('shouldKeepAgyInTheLoginSettingsWhenTheImageIsBuiltFromThisMachinesCLIs', () => {
+  const w = world();
+  writeFileSync(join(w.code, 'settings/tools.json'), loginTemplate);
+  w.run({ login: true });
+  assert.equal(readFileSync(join(w.home, 'settings/tools.json'), 'utf8'), loginTemplate);
+  assert.match(w.said.join('\n'), /\(and agy, opencode,/);
+});

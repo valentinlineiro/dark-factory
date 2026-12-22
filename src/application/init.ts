@@ -1,6 +1,6 @@
 // First-time setup for someone who just cloned the factory: check the machine, make the data home with starter
 // settings, build the image. Safe to run again: it never overwrites settings.
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface InitDeps {
@@ -19,6 +19,16 @@ export interface InitDeps {
 /** What a release says about itself (release.json): its version and the digest of the image it was built with. */
 export interface Release { version: string; image: string }
 export interface InitOptions { code: string; home: string; login?: boolean; rebuild?: boolean; release?: Release }
+
+/**
+ * The account-login template without `agy`. Antigravity has no public installer, so an image a release built does not have it:
+ * keeping it in the settings would only make `doctor` fail on tools that can never run.
+ */
+export function withoutAgy(template: string): string {
+  const settings = JSON.parse(template);
+  for (const role of Object.keys(settings.roles)) settings.roles[role] = settings.roles[role].filter((pick: { tool: string }) => pick.tool !== 'agy');
+  return `${JSON.stringify(settings, null, 2)}\n`;
+}
 
 /** What is wrong with the machine, in words: empty when it can run the factory. */
 export function problems(deps: Pick<InitDeps, 'node' | 'docker' | 'git'>): string[] {
@@ -40,8 +50,11 @@ export function init(deps: InitDeps, { code, home, login = false, rebuild = fals
   const settings = join(home, 'settings/tools.json');
   if (existsSync(settings)) deps.say(`Kept your settings: ${settings}`);
   else {
-    copyFileSync(join(code, 'settings', login ? 'tools.json' : 'tools.keys.json'), settings);
-    deps.say(`Wrote ${settings} (${login ? 'account logins' : 'API keys'})`);
+    const template = join(code, 'settings', login ? 'tools.json' : 'tools.keys.json');
+    const noAgy = login && release; // the release image has no agy
+    if (noAgy) writeFileSync(settings, withoutAgy(readFileSync(template, 'utf8')));
+    else copyFileSync(template, settings);
+    deps.say(`Wrote ${settings} (${login ? 'account logins' : 'API keys'}${noAgy ? ', without agy: the release image does not have it' : ''})`);
   }
   if (release) {
     if (deps.imageVersion() === release.version && !rebuild) deps.say(`The image of release ${release.version} is already here (--rebuild to pull it again).`);
@@ -52,7 +65,7 @@ export function init(deps: InitDeps, { code, home, login = false, rebuild = fals
     deps.build(login);
   }
   deps.say(login
-    ? `\nNext:\n  src/cli.ts login claude   (and agy, opencode, as your settings use them)\n  src/cli.ts doctor\n  src/cli.ts ui`
+    ? `\nNext:\n  src/cli.ts login claude   (and ${release ? 'opencode' : 'agy, opencode'}, as your settings use them)\n  src/cli.ts doctor\n  src/cli.ts ui`
     : `\nNext:\n  export ANTHROPIC_API_KEY=…   and the key of the builder's provider (see README: API keys), or put them in ${join(home, 'keys.env')}\n  src/cli.ts doctor\n  add ${join(home, 'projects/<name>.json')} for each repository (see projects/piano-coach.json), then: src/cli.ts ui`);
   return { ok: true };
 }

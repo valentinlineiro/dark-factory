@@ -39,10 +39,21 @@ export const AGENT_ENV: Record<string, string> = {
   HTTPS_PROXY: proxyUrl, https_proxy: proxyUrl, HTTP_PROXY: proxyUrl, http_proxy: proxyUrl, NODE_USE_ENV_PROXY: '1',
 };
 
-/** Runs a command in the agent image on the user's own terminal, with `home` as the tool's home. Only for signing in: the network is Docker's default. */
-export function runInteractive(home: string, argv: string[]): number {
+function needImage(): void {
   try { execFileSync('docker', ['image', 'inspect', IMAGE], { stdio: 'ignore' }); }
   catch { throw new Error(`the agent image ${IMAGE} is not here: run factory init`); } // else docker would try to pull it from a public registry
+}
+
+/** Whether the agent image has this program on its PATH. */
+export function imageHas(program: string): boolean {
+  needImage();
+  try { execFileSync('docker', ['run', '--rm', '--entrypoint', 'sh', IMAGE, '-c', 'command -v "$0"', program], { stdio: 'ignore' }); return true; }
+  catch { return false; }
+}
+
+/** Runs a command in the agent image on the user's own terminal, with `home` as the tool's home. Only for signing in: the network is Docker's default. */
+export function runInteractive(home: string, argv: string[]): number {
+  needImage();
   const result = spawnSync('docker', ['run', '-it', '--rm', '--cap-drop=ALL', '--security-opt=no-new-privileges', '-v', `${resolve(home)}:/home/agent`, IMAGE, ...argv], { stdio: 'inherit' });
   if (result.error) throw result.error;
   return result.status ?? 1;
