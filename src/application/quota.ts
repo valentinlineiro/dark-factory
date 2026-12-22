@@ -1,0 +1,33 @@
+// `factory quota`: how much of each subscription is left, asked of the tools themselves (no model is called).
+import { parseAgyUsage, parseClaudeUsage, type Window } from '../domain/quota.ts';
+import type { ToolName } from '../adapters/tools.ts';
+
+export interface Reading { tool: ToolName; windows: Window[]; note?: string }
+export interface QuotaDeps {
+  /** What each tool prints for its usage, run with its own login; null when the tool has no way to say (opencode). */
+  read: (tool: ToolName) => Promise<string | null>;
+  /** Why the tool cannot be asked (not signed in), or null. */
+  unready: (tool: ToolName) => string | null;
+}
+
+const PARSE: Record<ToolName, (text: string) => Window[]> = { claude: parseClaudeUsage, agy: parseAgyUsage, opencode: () => [] };
+
+export async function quota(deps: QuotaDeps, tools: ToolName[]): Promise<Reading[]> {
+  const out: Reading[] = [];
+  for (const tool of tools) {
+    const why = deps.unready(tool);
+    if (why) { out.push({ tool, windows: [], note: why }); continue; }
+    try {
+      const text = await deps.read(tool);
+      out.push(text === null ? { tool, windows: [], note: 'no quota to read: its usage is not metered here' } : { tool, windows: PARSE[tool](text) });
+    } catch (error) { out.push({ tool, windows: [], note: `unknown: ${(error as Error).message.split('\n')[0]!.slice(0, 120)}` }); }
+  }
+  return out;
+}
+
+/** One line per limit; a tool with nothing to show gets one line saying why. */
+export function lines(readings: Reading[]): string[] {
+  return readings.flatMap((r) => r.windows.length
+    ? r.windows.map((w) => `${r.tool.padEnd(9)} ${w.scope.padEnd(20)} ${w.window.padEnd(9)} ${w.left === null ? 'off'.padStart(4) : `${w.left}%`.padStart(4)} left${w.resets ? `  resets ${w.resets}` : ''}`)
+    : [`${r.tool.padEnd(9)} ${r.note}`]);
+}
