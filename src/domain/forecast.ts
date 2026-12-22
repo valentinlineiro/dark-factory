@@ -12,10 +12,13 @@ export const RESERVE = 20;
 const PRIOR: Record<string, number> = { weekly: 2, 'five-hour': 8 };
 
 /** Whether a limit covers the model: all models, or the group (agy "Gemini Models") or family (claude "Opus") the model belongs to. */
-export const covers = (w: Window, model: string): boolean =>
-  w.scope === 'all models' || model.toLowerCase().includes(w.scope.toLowerCase().split(/\s+/)[0]!);
+export function covers(w: Window, model: string): boolean {
+  const group = w.scope.toLowerCase().split(/\s+/)[0]!;
+  return w.scope === 'all models' || (group !== '' && model.toLowerCase().includes(group)); // '' would match every model
+}
 
-const when = (w: Window) => (w.resets ? `, resets ${w.resets}` : '');
+// The tool's own words, shown to the owner: no control characters.
+const when = (w: Window) => (w.resets ? `, resets ${w.resets.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ')}` : '');
 
 /** Why an attempt on this model must not start now, or null. `windows` null: the reading failed. */
 export function refusal(windows: Window[] | null, model: string, reserve = RESERVE): string | null {
@@ -34,10 +37,15 @@ export function refusal(windows: Window[] | null, model: string, reserve = RESER
 export type Reading = Window[] | null | 'free';
 export interface Pick { tool: string; model: string }
 
-/** Percent of a limit one attempt of the tool costs: the worst measured role, else the prior. */
+/** Attempts a role must have measured before its mean outweighs the assumption: whole-percent readings make a few attempts read 0. */
+const ENOUGH = 5;
+
+/** Percent of a limit one attempt of the tool costs: the worst measured role once it has enough attempts, else at least the assumption. */
 function perAttempt(tool: string, w: Window, costs: Cost[]): { pct: number; measured: boolean } {
   const own = costs.filter((c) => c.tool === tool && c.scope === w.scope && c.window === w.window);
-  return own.length ? { pct: Math.max(...own.map((c) => c.mean)), measured: true } : { pct: PRIOR[w.window] ?? 0, measured: false };
+  const worst = Math.max(0, ...own.map((c) => c.mean)), prior = PRIOR[w.window] ?? 0;
+  const known = own.length > 0 && own.every((c) => c.attempts >= ENOUGH);
+  return known ? { pct: worst, measured: true } : { pct: Math.max(worst, prior), measured: false };
 }
 
 /**

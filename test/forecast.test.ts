@@ -6,7 +6,7 @@ import type { Window } from '../src/domain/quota.ts';
 import type { Cost } from '../src/domain/usage.ts';
 
 const week = (left: number | null, scope = 'all models', resets: string | null = null): Window => ({ scope, window: 'weekly', left, resets });
-const cost = (mean: number, tool = 'claude', scope = 'all models'): Cost => ({ tool, role: 'builder', scope, window: 'weekly', attempts: 5, mean });
+const cost = (mean: number, attempts = 5, tool = 'claude', scope = 'all models'): Cost => ({ tool, role: 'builder', scope, window: 'weekly', attempts, mean });
 
 test('shouldRefuseAnAttemptWhenTheReadingIsMissingOrSaysNothingAboutTheModel', () => {
   assert.match(refusal(null, 'm') ?? '', /unreadable/);
@@ -53,4 +53,13 @@ test('shouldExplainWhyAndPointToQuotaWhenTheRunDoesNotFit', async () => {
 test('shouldTreatAReadingThatThrowsAsUnreadableWhenForecasting', async () => {
   const msg = await fits({ read: async () => { throw new Error('boom'); }, costs: [], reserve: 20 }, { definer: [{ tool: 'claude', model: 'm' }] }, 12);
   assert.match(msg ?? '', /unreadable/);
+});
+
+test('shouldKeepTheAssumptionWhileOnlyAFewAttemptsAreMeasuredSoARoundedZeroDoesNotUnlockEverything', () => {
+  assert.match(shortfall({ tool: 'claude', model: 'm' }, [week(40)], [cost(0, 2)], 12) ?? '', /\(assumed\)/); // 2 attempts at 0% would say 0 and fit; the assumed 2% × 12 = 24 leaves 16 < 20
+});
+
+test('shouldNotLetAnEmptyScopeCoverEveryModelOrLetControlCharactersIntoTheMessage', () => {
+  assert.equal(refusal([week(0, '')], 'claude-x'), 'quota says nothing about claude-x');
+  assert.doesNotMatch(refusal([week(5, 'all models', 'Dec 26\u001b[2J')], 'm') ?? '', /\u001b/);
 });
