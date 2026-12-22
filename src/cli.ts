@@ -4,10 +4,11 @@ import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
+import { AGENT_ENV, AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
 import { factoryHome, migrate, privateLoginDir, repoOf, settingsFile } from './adapters/home.ts';
-import { LOGIN_COMMAND, prepareHome, unauthenticated } from './adapters/tools.ts';
+import type { ToolName } from './adapters/tools.ts';
+import { LOGIN_COMMAND, USAGE_COMMAND, prepareHome, unauthenticated } from './adapters/tools.ts';
 import { loadKeys } from './adapters/keys.ts';
 import { checkShip, githubRemote, syncRepo } from './adapters/github.ts';
 import { appAuth, installedRepos, readApp } from './adapters/github-app.ts';
@@ -30,6 +31,7 @@ import { addTool, removeTool, type ToolDeps } from './application/local-tools.ts
 import * as localTools from './adapters/local-tools.ts';
 import { doctor, plainReason, stamp, staleness, type Stamp } from './application/doctor.ts';
 import { check } from './application/check.ts';
+import { lines, quota } from './application/quota.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -46,6 +48,7 @@ factory try <run>
 factory untry
 factory record
 factory doctor [--probe]
+factory quota
 factory init [--login] [--rebuild]
 factory login claude|agy|opencode
 factory tool add agy <path-to-binary>
@@ -211,6 +214,26 @@ async function main(): Promise<void> {
       mkdirSync(join(root, 'records'), { recursive: true });
       writeFileSync(doctorFile, JSON.stringify(stamp(deps.settings.roles, { probes, problems })));
       if (problems.some((p) => p.includes('no tool works'))) process.exitCode = 1;
+      break;
+    }
+    case 'quota': {
+      const tools = [...new Set(Object.values(deps.settings.roles).flatMap((picks) => picks.map((p) => p.tool)))];
+      const auth = (t: ToolName) => settings.auth?.[t] ?? 'login';
+      const readings = await quota({
+        unready: (t) => unauthenticated(root, t, auth(t)),
+        read: async (t) => {
+          const argv = USAGE_COMMAND[t];
+          if (!argv) return null;
+          const home = prepareHome(root, t, auth(t));
+          try {
+            const r = await deps.run({ name: `df-quota-${t}`, argv, mounts: [{ host: home.path, path: '/home/agent', readOnly: false }], workdir: '/tmp',
+              timeoutMs: 60_000, network: AGENT_NETWORK, env: AGENT_ENV, ...(home.secretEnv?.length ? { secretEnv: home.secretEnv } : {}) });
+            if (r.code !== 0 || r.timedOut) throw new Error(r.timedOut ? 'timed out' : `exit ${r.code}: ${(r.stdout + r.stderr).trim()}`);
+            return r.stdout;
+          } finally { home.dispose(); }
+        },
+      }, tools);
+      for (const line of lines(readings)) console.log(line);
       break;
     }
     case 'prune': {

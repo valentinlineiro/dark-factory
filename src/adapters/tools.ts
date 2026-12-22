@@ -14,6 +14,13 @@ export const LOGIN_COMMAND: Record<ToolName, string[]> = {
   opencode: ['opencode', 'auth', 'login', '--standalone'],
 };
 
+/** What prints a tool's remaining quota, or null when it has none to print. None of these asks a model. */
+export const USAGE_COMMAND: Record<ToolName, string[] | null> = {
+  claude: ['claude', '-p', '/usage'],
+  agy: ['agy', 'usage'],
+  opencode: null, // `opencode stats` is only what was spent here, not what is left
+};
+
 /** 'read' roles also get read-only mounts: that, not these flags, is the guarantee. */
 export function toolCommand(tool: ToolName, model: string, prompt: string, images: string[], access: 'read' | 'write'): string[] {
   const write = access === 'write';
