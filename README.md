@@ -76,6 +76,9 @@ You are trusting that binary with the login a run holds, as with any CLI in the 
 `factory quota` says how much of each subscription is left, from the tools' own usage commands (`claude -p /usage`, `agy usage`;
 no model is called): one line per limit with the percent left and when it resets. A reading it cannot understand is shown as
 unknown, never as 100%. The account's quota is shared with whatever else uses that account, including you.
+Every `claude` and `agy` attempt is measured: the same reading before and after it, in the attempt's own home, goes to
+`records/usage.jsonl`, and `factory quota` shows the mean percent an attempt costs per tool, role and limit. The mean is of the
+sum, since the readings are whole percents; it runs high while you use the same account yourself, which is the safe side.
 
 Which tool and model each role uses, and the limits: `settings/tools.json`. Run `doctor` after editing it or signing in: it asks no model, so it is free and gives the same answer every time
 (exit 1 when a role has no ready tool, or no tool outside the builder's vendor can attack it). Run `doctor --probe` after an
