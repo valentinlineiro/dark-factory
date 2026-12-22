@@ -64,7 +64,11 @@ test('shouldReuseTheTokenUntilFiveMinutesBeforeItExpiresThenAskAgain', () => {
 
 test('shouldSayTheAppMayNotBeInstalledWhenGitHubRefusesAToken', () => {
   const refuse: Post = () => { throw new Error('curl: (22) The requested URL returned error: 404'); };
-  assert.throws(() => appAuth(readApp(home())!, refuse, () => NOW)('me/app'), /installed on that repository/);
+  assert.throws(() => appAuth(readApp(home())!, refuse, () => NOW)('me/app'), /installed on it.*404/);
+});
+
+test('shouldRefuseAReplyWithoutAToken', () => {
+  assert.throws(() => appAuth(readApp(home())!, () => '{"message":"hm"}', () => NOW)('me/app'), /no usable token/);
 });
 
 test('shouldUseNoAppWhenTheHomeHasNoAppFile', () => {

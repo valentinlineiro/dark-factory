@@ -36,9 +36,17 @@ export function appJwt(app: App, now: number): string {
 }
 
 /** curl reads the request from stdin, so neither the signed proof nor the token shows in the process list. */
-export const curlPost: Post = (url, headers, body) => execFileSync('curl', ['-sS', '--fail-with-body', '--max-time', '30', '-K', '-'], {
-  encoding: 'utf8', input: [`url = "${url}"`, ...headers.map((h) => `header = "${h}"`), `data = "${body.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`].join('\n'),
-});
+export const curlPost: Post = (url, headers, body) => {
+  try {
+    return execFileSync('curl', ['-sS', '--fail-with-body', '--max-time', '30', '-K', '-'], {
+      encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
+      input: [`url = "${url}"`, ...headers.map((h) => `header = "${h}"`), `data = "${body.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`].join('\n'),
+    });
+  } catch (error) { // curl's own words and GitHub's reply (never the command line, which holds nothing secret anyway)
+    const { stderr, stdout, message } = error as { stderr?: string; stdout?: string; message: string };
+    throw new Error(`${stderr ?? ''} ${stdout ?? ''}`.replace(/\s+/g, ' ').trim().slice(0, 300) || message);
+  }
+};
 
 /** A token for one repository, cached until five minutes before it expires. */
 export function appAuth(app: App, post: Post = curlPost, clock: () => number = () => Date.now()): Auth {
@@ -53,8 +61,9 @@ export function appAuth(app: App, post: Post = curlPost, clock: () => number = (
         reply = post(`https://api.github.com/app/installations/${app.installationId}/access_tokens`, [
           `Authorization: Bearer ${appJwt(app, Math.floor(clock() / 1000))}`, 'Accept: application/vnd.github+json', 'X-GitHub-Api-Version: 2022-11-28'],
         JSON.stringify({ repositories: [name], permissions: { contents: 'write', actions: 'read' } }));
-      } catch (error) { throw new Error(`GitHub would not give the app a token for ${slug}: is it installed on that repository? ${(error as Error).message.split('\n')[0]}`); }
+      } catch (error) { throw new Error(`GitHub would not give the app a token for ${slug} (is the app installed on it, with contents and actions?): ${(error as Error).message}`); }
       const { token, expires_at } = JSON.parse(reply);
+      if (typeof token !== 'string' || !token || !(Date.parse(expires_at) > 0)) throw new Error(`GitHub's reply for ${slug} holds no usable token`);
       hit = { token, until: Date.parse(expires_at) - 5 * 60_000 };
       cache.set(slug, hit);
     }

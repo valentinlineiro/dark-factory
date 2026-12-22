@@ -160,7 +160,7 @@ acceptance test fails the check, whether or not a criterion names it.
 
     { "appId": "123456", "installationId": "7890123", "keyFile": "github-app.pem" }
 
-(`keyFile` is relative to the home, or `~/…`.) From then on every `ship` asks GitHub for a token that lasts an hour and works on that one repository, and hands it to `git` and `gh` through their environment: it is in no file and no argument. A new project is a repository added to the installation (and to the allowlist); nothing else changes. The key is refused unless only you can read it. The origin of a shipping repository must be an https url.
+(`keyFile` is relative to the home, or `~/…`.) From then on every `ship` asks GitHub for a token that lasts an hour and works on that one repository, and hands it to `git` and `gh` through their environment: it is in no file and no argument. A new project is a repository added to the installation (and to the allowlist); nothing else changes. The key is refused unless only you can read it. It needs `curl` on the host. The origin of a shipping repository must be an https url.
 
 **Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
 installs, tests or builds beside a deploy token lets any shipped change read it.
