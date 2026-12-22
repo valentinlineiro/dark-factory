@@ -49,8 +49,19 @@ test('shouldStaySilentWhenTheLastDoctorWasRecentCleanAndForTheSameTools', () => 
 
 test('shouldWarnWhenDoctorNeverRanWasOldFoundProblemsOrSawOtherTools', () => {
   const day = Date.parse('2026-12-10');
-  assert.match(staleness(null, tools, day)!, /not checked yet/);
+  assert.match(staleness(null, tools, day)!, /not asked yet/);
   assert.match(staleness(stamped(), tools, Date.parse('2026-12-20'))!, /last ran on 2026-12-10/);
   assert.match(staleness(stamped({ problems: ['builder: one tool left, no fallback'] }), tools, day)!, /one tool left/);
   assert.match(staleness(stamped({ roles: '{}' }), tools, day)!, /changed since/);
+});
+
+import { plainReason } from '../src/application/doctor.ts';
+
+test('shouldSayInAFewWordsWhyAProbeFailedInsteadOfQuotingTheProvider', () => {
+  assert.equal(plainReason('agy m: exit 3: error: Individual quota reached. Please upgrade. Resets in 18h19m25s. … {"status":"RESOURCE_EXHAUSTED","error_code":429}'), 'quota used up, resets in 18h19m');
+  assert.equal(plainReason('claude m: exit 1: Not logged in · Please run /login'), 'not signed in (factory login <tool>)');
+  assert.equal(plainReason('opencode: no key: set OPENAI_API_KEY'), 'not signed in (set its key)');
+  assert.equal(plainReason('Error: Model unavailable: gone'), 'model not available');
+  assert.equal(plainReason('unexpected answer'), 'answered, but not as asked');
+  assert.equal(plainReason('x'.repeat(300)).length, 100);
 });
