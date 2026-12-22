@@ -57,7 +57,7 @@ test('shouldStoreThenLayerThenTellWhatIsNextWhenAddingAnExecutable', () => {
 test('shouldRefuseAnUnknownToolANonExecutableAndAnInstallWithoutARelease', () => {
   const w = world();
   assert.throws(() => addTool(w.deps, BASE, 'claude', '/x/a.elf'), /no such tool to add: claude \(agy\)/);
-  assert.throws(() => addTool(w.deps, BASE, 'agy', '/x/script.sh'), /not a Linux executable/);
+  assert.throws(() => addTool(w.deps, BASE, 'agy', '/x/script.sh'), /not an x86-64 Linux executable/);
   assert.throws(() => addTool(w.deps, undefined, 'agy', '/x/agy.elf'), /release install/);
   assert.deepEqual(w.log, []);
 });
@@ -72,10 +72,13 @@ test('shouldRemoveTheToolAndRestoreThePlainImageThenRefuseToRemoveWhatWasNotAdde
 
 test('shouldKeepTheBinaryPrivateToTheHomeAndHashItsContentsWhenStoringIt', () => {
   const home = mkdtempSync(join(tmpdir(), 'df-tools-')), file = join(home, 'src-agy');
-  const fd = openSync(file, 'w'); writeSync(fd, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 1, 2, 3])); closeSync(fd);
+  const elf = (machine: number) => { const b = Buffer.alloc(24); b.set([0x7f, 0x45, 0x4c, 0x46, 2], 0); b.writeUInt16LE(machine, 18); return b; };
+  const fd = openSync(file, 'w'); writeSync(fd, elf(0x3e)); closeSync(fd);
+  writeFileSync(join(home, 'arm'), elf(0xb7));
   writeFileSync(join(home, 'script'), '#!/bin/sh\n');
   assert.equal(isElf(file), true);
   assert.equal(isElf(join(home, 'script')), false);
+  assert.equal(isElf(join(home, 'arm')), false);
   store(home, 'agy', file);
   const [one] = added(home);
   assert.equal(one!.name, 'agy');

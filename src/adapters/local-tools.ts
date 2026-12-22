@@ -18,10 +18,11 @@ export function added(home: string): Added[] {
   return readdirSync(dir(home)).sort().map((name) => ({ name, digest: sha256(join(dir(home), name)) }));
 }
 
+/** An x86-64 Linux executable: the ELF magic, 64-bit class, machine 0x3e. The image is x86-64, so another build would only fail inside a run. */
 export function isElf(file: string): boolean {
-  const fd = openSync(file, 'r'), head = Buffer.alloc(4);
-  try { readSync(fd, head, 0, 4, 0); } finally { closeSync(fd); }
-  return head.equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+  const fd = openSync(file, 'r'), head = Buffer.alloc(20);
+  try { readSync(fd, head, 0, 20, 0); } finally { closeSync(fd); }
+  return head.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46])) && head[4] === 2 && head.readUInt16LE(18) === 0x3e;
 }
 
 export function store(home: string, name: string, file: string): void {

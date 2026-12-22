@@ -42,7 +42,7 @@ function known(deps: ToolDeps, name: string): void {
 export function addTool(deps: ToolDeps, base: string | undefined, name: string, file: string): void {
   known(deps, name);
   if (!base) throw new Error('adding a tool is for a release install: a checkout builds its image from this machine\'s CLIs (scripts/build-image.sh)');
-  if (!deps.isExecutable(file)) throw new Error(`${file} is not a Linux executable (an ELF file)`);
+  if (!deps.isExecutable(file)) throw new Error(`${file} is not an x86-64 Linux executable (ELF)`);
   deps.store(name, file);
   layer(deps, base);
   deps.say(`${name} is in the image. Next: factory login ${name}`);
