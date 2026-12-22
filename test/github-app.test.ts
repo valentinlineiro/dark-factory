@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appAuth, appJwt, readApp, type Post } from '../src/adapters/github-app.ts';
-import { checkShip, githubRemote } from '../src/adapters/github.ts';
+import { checkShip, githubRemote, syncRepo } from '../src/adapters/github.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const home = () => {
@@ -103,4 +103,58 @@ test('shouldRefuseAnSshOriginWhenShippingWithTheApp', () => {
   execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'git@github.com:valentinlineiro/piano-coach.git']);
   const never = () => { throw new Error('asked for a token'); };
   assert.throws(() => checkShip(repo, 'main', 'x', false, never), /https url/);
+});
+
+// ---- syncRepo: the factory's own clone follows origin ----
+const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' }).trim();
+/** A bare "GitHub" with one commit on main; `push` adds a commit from a second clone. */
+const origin = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'df-sync-'));
+  const bare = join(dir, 'origin.git'), seed = join(dir, 'seed');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  execFileSync('git', ['clone', '-q', bare, seed]);
+  writeFileSync(join(seed, 'a.txt'), '1'); sh(seed, 'add', '-A'); sh(seed, 'commit', '-qm', 'one'); sh(seed, 'push', '-q', 'origin', 'HEAD:main');
+  return { dir, bare, repo: join(dir, 'code/app'), push: () => { writeFileSync(join(seed, 'b.txt'), '2'); sh(seed, 'add', '-A'); sh(seed, 'commit', '-qm', 'two'); sh(seed, 'push', '-q', 'origin', 'HEAD:main'); return sh(seed, 'rev-parse', 'HEAD'); } };
+};
+const noAuth = () => ({}), allow = () => null;
+test('shouldCloneWhenTheRepoIsMissing', () => {
+  const o = origin();
+  syncRepo(o.repo, 'main', o.bare, noAuth, allow);
+  assert.equal(sh(o.repo, 'rev-parse', 'HEAD'), sh(o.bare, 'rev-parse', 'main'));
+});
+test('shouldFastForwardWhenOriginMoved', () => {
+  const o = origin(); syncRepo(o.repo, 'main', o.bare, noAuth, allow);
+  const moved = o.push(); syncRepo(o.repo, 'main', undefined, noAuth, allow);
+  assert.equal(sh(o.repo, 'rev-parse', 'HEAD'), moved);
+});
+test('shouldRefuseToUpdateACloneWithUncommittedChanges', () => {
+  const o = origin(); syncRepo(o.repo, 'main', o.bare, noAuth, allow);
+  writeFileSync(join(o.repo, 'a.txt'), 'mine'); o.push();
+  assert.throws(() => syncRepo(o.repo, 'main', undefined, noAuth, allow), /uncommitted changes/);
+  assert.equal(readFileSync(join(o.repo, 'a.txt'), 'utf8'), 'mine');
+});
+test('shouldRefuseToRewriteACloneWithCommitsOriginDoesNotHave', () => {
+  const o = origin(); syncRepo(o.repo, 'main', o.bare, noAuth, allow);
+  writeFileSync(join(o.repo, 'c.txt'), 'x'); sh(o.repo, 'add', '-A'); sh(o.repo, 'commit', '-qm', 'mine'); const mine = sh(o.repo, 'rev-parse', 'HEAD'); o.push();
+  assert.throws(() => syncRepo(o.repo, 'main', undefined, noAuth, allow), /does not rewrite/);
+  assert.equal(sh(o.repo, 'rev-parse', 'HEAD'), mine);
+});
+test('shouldRefuseToMoveACloneThatIsOnAnotherBranch', () => {
+  const o = origin(); syncRepo(o.repo, 'main', o.bare, noAuth, allow); sh(o.repo, 'checkout', '-qb', 'wip');
+  assert.throws(() => syncRepo(o.repo, 'main', undefined, noAuth, allow), /is on wip/);
+});
+test('shouldNotCloneARepositoryOffTheAllowlist', () => {
+  const repo = join(mkdtempSync(join(tmpdir(), 'df-sync-')), 'code/other');
+  assert.throws(() => syncRepo(repo, 'main', 'https://github.com/me/other.git', () => { throw new Error('asked for a token'); }), /allowlist/);
+  assert.equal(existsSync(repo), false);
+});
+test('shouldAskToSetShipUrlWhenTheRepoIsMissingAndHasNone', () => {
+  assert.throws(() => syncRepo('/nonexistent/x', 'main', undefined, noAuth, allow), /no ship.url/);
+});
+
+test('shouldNotUpdateAnExistingCloneWhoseOriginIsOffTheAllowlist', () => {
+  const o = origin(); syncRepo(o.repo, 'main', o.bare, noAuth, allow);
+  const before = sh(o.repo, 'rev-parse', 'HEAD'); o.push();
+  assert.throws(() => syncRepo(o.repo, 'main', undefined, () => { throw new Error('asked for a token'); }), /allowlist/);
+  assert.equal(sh(o.repo, 'rev-parse', 'HEAD'), before);
 });

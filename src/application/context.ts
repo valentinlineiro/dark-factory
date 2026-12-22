@@ -19,6 +19,8 @@ export interface Deps {
   home: AgentDeps['home']; say: (message: string) => void;
   notify?: (message: string) => void; // when a run stops; fixed words and the run id only
   remote: (dir: string, state: RunState) => Remote;
+  /** Brings the repository to origin's head before a run starts from it (the GitHub App setup, where nobody pulls by hand). */
+  sync?: (repo: string, ship: { branch: string; url?: string }) => void;
   checkShip: (repo: string, branch: string, base: string, acceptSecretsExposure?: boolean) => string;
 }
 
