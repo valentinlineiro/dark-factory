@@ -11,8 +11,11 @@ export function appendUsage(root: string, line: Omit<Spent, 'at'>): void {
 }
 
 export function readUsage(root: string): Spent[] {
-  try { return readFileSync(file(root), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (error) {
+  let text: string;
+  try { text = readFileSync(file(root), 'utf8'); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
+  // A torn last line (a kill mid-append) must not hide the rest of the ledger.
+  return text.split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l) as Spent]; } catch { return []; } });
 }

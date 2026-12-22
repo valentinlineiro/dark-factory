@@ -128,7 +128,7 @@ async function main(): Promise<void> {
   const usageIn = async (t: ToolName, mounts: ContainerRequest['mounts'], secretEnv?: string[]): Promise<string | null> => {
     const argv = USAGE_COMMAND[t];
     if (!argv) return null;
-    const r = await rawRun({ name: `df-quota-${t}`, argv, mounts, workdir: '/tmp', timeoutMs: 60_000, network: AGENT_NETWORK, env: AGENT_ENV, ...(secretEnv?.length ? { secretEnv } : {}) });
+    const r = await rawRun({ name: `df-quota-${t}-${randomBytes(4).toString('hex')}`, argv, mounts, workdir: '/tmp', timeoutMs: 60_000, network: AGENT_NETWORK, env: AGENT_ENV, ...(secretEnv?.length ? { secretEnv } : {}) });
     if (r.code !== 0 || r.timedOut) throw new Error(r.timedOut ? 'timed out' : `exit ${r.code}: ${(r.stdout + r.stderr).trim()}`);
     return r.stdout;
   };

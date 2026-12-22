@@ -5,7 +5,7 @@ import { costs, used, type Spent } from '../src/domain/usage.ts';
 import type { Window } from '../src/domain/quota.ts';
 import type { ContainerRequest, ContainerResult } from '../src/adapters/docker.ts';
 import { appendUsage, readUsage } from '../src/adapters/usage.ts';
-import { mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -61,4 +61,11 @@ test('shouldKeepWhatWasMeasuredInTheLedgerAcrossRuns', () => {
   appendUsage(root, { run: 'r', role: 'builder', tool: 'claude', ms: 1, before: [win(5)], after: [win(4)] });
   const [one] = readUsage(root);
   assert.deepEqual([one!.run, one!.before[0]!.left, one!.after[0]!.left], ['r', 5, 4]);
+});
+
+test('shouldSkipTornLinesWhenReadingTheLedger', () => {
+  const root = mkdtempSync(join(tmpdir(), 'df-usage-'));
+  appendUsage(root, { run: 'a', role: 'builder', tool: 'claude', ms: 1, before: [win(50)], after: [win(48)] });
+  appendFileSync(join(root, 'records/usage.jsonl'), '{"at":"2026-12-22T00:');
+  assert.equal(readUsage(root).length, 1);
 });
