@@ -1,7 +1,8 @@
-// The only code that publishes. It runs on the host with the user's own git and gh logins,
-// from the host-owned repository: no agent and no container ever has either.
+// The only code that publishes. It runs on the host with the user's own git and gh logins (or a GitHub App's
+// token, see github-app.ts), from the host-owned repository: no agent and no container ever has either.
 import { execFileSync } from 'node:child_process';
-import { secretsExposure, shipRefusal } from '../domain/ship.ts';
+import { repoSlug, secretsExposure, shipRefusal } from '../domain/ship.ts';
+import type { Auth } from './github-app.ts';
 
 export type Deploy = 'pending' | 'success' | 'failure' | 'unknown';
 export interface Remote {
@@ -16,17 +17,21 @@ export interface Remote {
   deploy(commit: string): Deploy;
 }
 
-const run = (file: string, args: string[], cwd?: string) => execFileSync(file, args,
-  { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
+const run = (file: string, args: string[], cwd?: string, extra: NodeJS.ProcessEnv = {}) => execFileSync(file, args,
+  { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...extra } }).trim();
 
 /** What must hold before a run that may ship: returns where it would push. */
-export function checkShip(repo: string, branch: string, base: string, acceptSecretsExposure = false): string {
-  try { run('gh', ['auth', 'status']); } catch { throw new Error('gh is not signed in: run `gh auth login`'); }
+export function checkShip(repo: string, branch: string, base: string, acceptSecretsExposure = false, auth: Auth | null = null): string {
   const url = run('git', ['remote', 'get-url', 'origin'], repo);
   if (!/github\.com[:/]/.test(url)) throw new Error(`${repo}: origin is not on GitHub`);
   const refusal = shipRefusal(url);
   if (refusal) throw new Error(`${repo}: ${refusal}`);
-  if (run('git', ['ls-remote', url, `refs/heads/${branch}`]).split('\t')[0] !== base)
+  let env: NodeJS.ProcessEnv = {};
+  if (auth) { // the app: asking for its token is the check, and only https carries it
+    if (!url.startsWith('https://')) throw new Error(`${repo}: origin must be an https url to use the GitHub App (it is ${url})`);
+    env = auth(repoSlug(url)!);
+  } else try { run('gh', ['auth', 'status']); } catch { throw new Error('gh is not signed in: run `gh auth login`'); }
+  if (run('git', ['ls-remote', url, `refs/heads/${branch}`], undefined, env).split('\t')[0] !== base)
     throw new Error(`${repo}: HEAD is not what origin's ${branch} has. Pull or push first.`);
   const exposed = acceptSecretsExposure ? [] : secretsExposure(workflows(repo, base));
   if (exposed.length) throw new Error(`${repo}: a deploy secret is beside code the change controls:\n${exposed.join('\n')}\n` +
@@ -39,8 +44,9 @@ const workflows = (repo: string, commit: string): Record<string, string> => Obje
   run('git', ['ls-tree', '-r', '--name-only', commit, '.github/workflows'], repo).split('\n')
     .filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, run('git', ['show', `${commit}:${f}`], repo)]));
 
-export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh', job = 'deploy', refuse: (url: string) => string | null = shipRefusal): Remote {
-  const git = (...args: string[]) => run('git', args, hostGit);
+export function githubRemote(hostGit: string, url: string, branch: string, workflow: string, gh = 'gh', job = 'deploy', refuse: (url: string) => string | null = shipRefusal, auth: Auth | null = null): Remote {
+  const env = () => (auth ? auth(repoSlug(url) ?? url) : {}); // asked each time: a token lasts an hour, a run can outlast it
+  const git = (...args: string[]) => run('git', args, hostGit, env());
   const ref = `refs/heads/${branch}`;
   const repo = /github\.com[:/]([^/]+\/[^/]+?)(\.git)?$/.exec(url)?.[1] ?? url;
   const commitTree = (of: string, parent: string, message: string) =>
@@ -65,12 +71,12 @@ export function githubRemote(hostGit: string, url: string, branch: string, workf
     push: (commit) => { git('push', '-q', url, `${commit}:${ref}`); },
     deploy(commit) {
       const [latest] = JSON.parse(run(gh,
-        ['run', 'list', '--repo', repo, '--workflow', workflow, '--commit', commit, '--json', 'databaseId,status,conclusion']));
+        ['run', 'list', '--repo', repo, '--workflow', workflow, '--commit', commit, '--json', 'databaseId,status,conclusion'], undefined, env()));
       if (!latest || latest.status !== 'completed') return 'pending';
       if (latest.conclusion === 'failure') return 'failure';
       if (latest.conclusion !== 'success') return 'unknown';
       // A workflow whose jobs were skipped deployed nothing: the deploy job itself must have run.
-      const { jobs } = JSON.parse(run(gh, ['run', 'view', String(latest.databaseId), '--repo', repo, '--json', 'jobs']));
+      const { jobs } = JSON.parse(run(gh, ['run', 'view', String(latest.databaseId), '--repo', repo, '--json', 'jobs'], undefined, env()));
       return jobs.some((j: { name: string; conclusion: string }) => j.name === job && j.conclusion === 'success')
         ? 'success' : 'unknown';
     },
