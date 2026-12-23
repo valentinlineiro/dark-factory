@@ -13,7 +13,7 @@ export interface FitDeps {
 export async function fits(deps: FitDeps, roles: Record<string, Pick[]>, attempts: number): Promise<string | null> {
   const tools = [...new Set(Object.values(roles).flatMap((picks) => picks.map((p) => p.tool)))];
   const readings: Record<string, Reading> = {};
-  for (const tool of tools) readings[tool] = await deps.read(tool).catch(() => null);
+  await Promise.all(tools.map(async (tool) => { readings[tool] = await deps.read(tool).catch(() => null); })); // each reading is a few seconds of network
   const short = forecast(roles, readings, deps.costs, attempts, deps.reserve);
   return short.length ? `Not approved: the quota would not cover this run and keep your ${deps.reserve}% reserve.\n${short.join('\n')}\nSee factory quota.` : null;
 }

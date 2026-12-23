@@ -17,14 +17,14 @@ const result: ContainerResult = { code: 0, stdout: '', stderr: '', ms: 5000, tim
 function world(readings: (Window[] | null)[]) {
   const log: string[] = [], recorded: Omit<Spent, 'at'>[] = [], reads = [...readings];
   const run = async (req: ContainerRequest) => { log.push(`run ${req.name}`); return result; };
-  const deps: MeterDeps = { network: 'df-agents', reserve: 20, read: async (tool, req) => { log.push(`read ${tool} ${req.mounts[0]!.host}`); return reads.shift() ?? null; }, record: (l) => recorded.push(l) };
+  const deps: MeterDeps = { network: 'df-agents', reserve: 20, read: async (tool) => { log.push(`read ${tool}`); return reads.shift() ?? null; }, recent: async (tool) => { log.push(`recent ${tool}`); return reads.shift() ?? null; }, record: (l) => recorded.push(l) };
   return { log, recorded, run: metered(run, deps) };
 }
 
 test('shouldReadTheQuotaBeforeAndAfterAnAttemptWithItsOwnHomeAndKeepTheDifference', async () => {
   const w = world([[win(80)], [win(77)]]);
   assert.equal(await w.run(request('df-2026-12-22-x-builder')), result);
-  assert.deepEqual(w.log, ['read claude /h', 'run df-2026-12-22-x-builder', 'read claude /h']);
+  assert.deepEqual(w.log, ['recent claude', 'run df-2026-12-22-x-builder', 'read claude']);
   assert.deepEqual(w.recorded.map((r) => [r.run, r.role, r.tool, r.ms]), [['2026-12-22-x', 'builder', 'claude', 5000]]);
 });
 
@@ -39,7 +39,7 @@ test('shouldLeaveAnythingThatIsNotAnAgentAttemptAloneAndNeverMeasureTheMeasuring
 test('shouldNotStartTheAttemptWhenTheQuotaCannotBeReadAndSayQuotaSoTheRoleMovesOn', async () => {
   const w = world([null]);
   const r = await w.run(request('df-r-judge'));
-  assert.deepEqual([r.code, r.ms, w.log], [75, 0, ['read claude /h']]);
+  assert.deepEqual([r.code, r.ms, w.log], [75, 0, ['recent claude']]);
   assert.match(r.stderr, /quota/i);
   assert.equal(w.recorded.length, 0);
 });
@@ -50,7 +50,7 @@ test('shouldNotStartTheAttemptWhenTheWeekIsBelowTheReserveForItsModelOnly', asyn
   const other = { scope: 'Claude Models', window: 'weekly', left: 100, resets: null };
   const low = world([[gemini(19), other]]);
   const r = await low.run(agy('df-r-builder', 'gemini-4-neon-high'));
-  assert.deepEqual([r.code, low.log], [75, ['read agy /h']]);
+  assert.deepEqual([r.code, low.log], [75, ['recent agy']]);
   assert.match(r.stderr, /quota reserve reached: Gemini Models weekly 19% left, reserve 20%, resets 2026-12-23/);
   const fine = world([[gemini(19), other], [gemini(19), other]]);
   assert.equal(await fine.run(agy('df-r-builder', 'claude-opus')), result); // the Gemini week says nothing about a Claude model
@@ -81,4 +81,10 @@ test('shouldSkipTornLinesWhenReadingTheLedger', () => {
   appendUsage(root, { run: 'a', role: 'builder', tool: 'claude', ms: 1, before: [win(50)], after: [win(48)] });
   appendFileSync(join(root, 'records/usage.jsonl'), '{"at":"2026-12-22T00:');
   assert.equal(readUsage(root).length, 1);
+});
+
+test('shouldReuseARecentReadingBeforeTheAttemptButReadAgainAfterIt', async () => {
+  const w = world([[win(80)], [win(77)]]);
+  await w.run(request('df-r-builder'));
+  assert.deepEqual(w.log, ['recent claude', 'run df-r-builder', 'read claude']); // the after reading is always new: it is what the attempt cost
 });

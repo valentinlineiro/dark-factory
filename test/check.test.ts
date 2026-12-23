@@ -8,7 +8,7 @@ import { unauthenticated, type ToolName } from '../src/adapters/tools.ts';
 import type { Pick } from '../src/application/agent.ts';
 
 const pick = (tool: ToolName, vendor: string): Pick => ({ tool, model: 'm', vendor });
-const ready: CheckDeps = { inImage: () => true, unauthenticated: () => null };
+const ready: CheckDeps = { inImage: () => true, unauthenticated: () => null, unreadable: () => null };
 const roles = (over: object = {}) => ({ definer: [pick('claude', 'anthropic')], builder: [pick('opencode', 'tencent')], judge: [pick('claude', 'anthropic')], attacker: [pick('claude', 'anthropic')], ...over });
 
 test('shouldFindNothingToReportWhenEveryToolIsInTheImageAndCanAuthenticate', () => {
@@ -18,7 +18,7 @@ test('shouldFindNothingToReportWhenEveryToolIsInTheImageAndCanAuthenticate', () 
 });
 
 test('shouldNameWhyEachToolIsNotReadyAndWhichRolesCannotRunWhenNoneIs', () => {
-  const r = check({ inImage: (t) => t !== 'agy', unauthenticated: (t) => (t === 'claude' ? 'not signed in: run factory login claude' : null) }, roles({ builder: [pick('agy', 'google')] }));
+  const r = check({ ...ready, inImage: (t) => t !== 'agy', unauthenticated: (t) => (t === 'claude' ? 'not signed in: run factory login claude' : null) }, roles({ builder: [pick('agy', 'google')] }));
   assert.deepEqual(r.tools.map((t) => t.detail), ['not signed in: run factory login claude', 'not in the agent image']);
   assert.deepEqual(r.problems, ['definer: no tool is ready, so no run can get past it', 'builder: no tool is ready, so no run can get past it',
     'judge: no tool is ready, so no run can get past it', 'attacker: no tool is ready, so no run can get past it']);
@@ -42,4 +42,9 @@ test('shouldSeeASignInByItsCredentialFileAndAKeyByItsVariable', () => {
   assert.equal(unauthenticated(root, 'claude'), null);
   assert.match(unauthenticated(root, 'claude', 'key', {})!, /no key: set ANTHROPIC_API_KEY/);
   assert.equal(unauthenticated(root, 'claude', 'key', { ANTHROPIC_API_KEY: 'x' }), null);
+});
+
+test('shouldNotCallAToolReadyWhenItsQuotaCannotBeReadHere', () => {
+  const r = check({ ...ready, unreadable: (t) => (t === 'agy' ? 'agy is not on the PATH here' : null) }, roles({ builder: [pick('agy', 'google')] }));
+  assert.deepEqual(r.tools.find((t) => t.tool === 'agy'), { tool: 'agy', ready: false, detail: 'agy is not on the PATH here' });
 });

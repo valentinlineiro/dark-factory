@@ -73,10 +73,10 @@ You are trusting that binary with the login a run holds, as with any CLI in the 
     src/cli.ts doctor               # no model is asked: each tool in the image and signed in, each role has a tool
     src/cli.ts doctor --probe       # asks every configured tool and model one question, as a run would
 
-`factory quota` says how much of each subscription is left, from the tools' own usage commands (`claude -p /usage`, `agy usage`;
+`factory quota` says how much of each subscription is left, from the usage commands of the tools installed on the machine (`claude -p /usage`, `agy usage`, run together, a few seconds; the quota is the account's, so they must be signed in with the account the factory uses, and no container or login copy is involved; the factory's own environment, API keys included, is not passed to them;
 no model is called): one line per limit with the percent left and when it resets. A reading it cannot understand is shown as
 unknown, never as 100%. The account's quota is shared with whatever else uses that account, including you.
-Every `claude` and `agy` attempt is measured: the same reading before and after it, in the attempt's own home, goes to
+Every `claude` and `agy` attempt is measured: the same reading before it (the last one when it is under five minutes old) and after it goes to
 `records/usage.jsonl`, and `factory quota` shows the mean percent an attempt costs per tool, role and limit. The mean is of the
 sum, since the readings are whole percents; it runs high while you use the same account yourself, which is the safe side.
 The quota is kept for you: `limits.quotaReserve` (default 20) is the percent of the week the factory leaves alone.

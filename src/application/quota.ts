@@ -15,18 +15,14 @@ const PARSE: Record<ToolName, (text: string) => Window[]> = { claude: parseClaud
 /** The limits a tool's usage output states; throws when it says nothing this can read. */
 export const parseUsage = (tool: ToolName, text: string): Window[] => PARSE[tool](text);
 
-export async function quota(deps: QuotaDeps, tools: ToolName[]): Promise<Reading[]> {
-  const out: Reading[] = [];
-  for (const tool of tools) {
-    const why = deps.unready(tool);
-    if (why) { out.push({ tool, windows: [], note: why }); continue; }
-    try {
-      const text = await deps.read(tool);
-      out.push(text === null ? { tool, windows: [], note: 'no quota to read: its usage is not metered here' } : { tool, windows: parseUsage(tool, text) });
-    } catch (error) { out.push({ tool, windows: [], note: `unknown: ${(error as Error).message.split('\n')[0]!.slice(0, 120)}` }); }
-  }
-  return out;
-}
+export const quota = (deps: QuotaDeps, tools: ToolName[]): Promise<Reading[]> => Promise.all(tools.map(async (tool): Promise<Reading> => {
+  const why = deps.unready(tool);
+  if (why) return { tool, windows: [], note: why };
+  try { // each reading is a few seconds of network, so they run together; the answer keeps the order of `tools`
+    const text = await deps.read(tool);
+    return text === null ? { tool, windows: [], note: 'no quota to read: its usage is not metered here' } : { tool, windows: parseUsage(tool, text) };
+  } catch (error) { return { tool, windows: [], note: `unknown: ${(error as Error).message.split('\n')[0]!.slice(0, 120)}` }; }
+}));
 
 /** One line per limit; a tool with nothing to show gets one line saying why. */
 export function lines(readings: Reading[]): string[] {
