@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { AGENT_ENV, AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, imageHas, runInteractive, type ContainerRequest, type RunContainer } from './adapters/docker.ts';
+import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
 import { factoryHome, migrate, privateLoginDir, repoOf, settingsFile } from './adapters/home.ts';
 import type { ToolName } from './adapters/tools.ts';
@@ -35,11 +35,14 @@ import { costLines, lines, parseUsage, quota } from './application/quota.ts';
 import { metered } from './application/meter.ts';
 import { fits } from './application/forecast.ts';
 import { RESERVE, type Reading } from './domain/forecast.ts';
+import type { Window } from './domain/quota.ts';
 import { costs } from './domain/usage.ts';
 import { appendUsage, readUsage } from './adapters/usage.ts';
-import { saveQuota } from './adapters/quota-snapshot.ts';
+import { readQuota, saveQuota } from './adapters/quota-snapshot.ts';
+import { onHost } from './adapters/host-usage.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
+const RECENT_MS = 5 * 60_000;
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
 factory approve <run> [--run]
 factory run <run>
@@ -126,41 +129,27 @@ async function main(): Promise<void> {
   // Every container gets a memory cap, so a runaway build is killed instead of the machine.
   const runContainer: RunContainer = (req) => unlimited({ memory: `${settings.limits.memoryGb ?? 6}g`, ...req });
   const rawRun: RunContainer = (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); };
-  const authOf = (t: ToolName) => settings.auth?.[t] ?? 'login';
-  /** What a tool prints for its usage, run in the given home (and key); null when it has none. Not metered itself. */
-  const usageIn = async (t: ToolName, mounts: ContainerRequest['mounts'], secretEnv?: string[]): Promise<string | null> => {
-    const argv = USAGE_COMMAND[t];
-    if (!argv) return null;
-    const r = await rawRun({ name: `df-quota-${t}-${randomBytes(4).toString('hex')}`, argv, mounts, workdir: '/tmp', timeoutMs: 60_000, network: AGENT_NETWORK, env: AGENT_ENV, ...(secretEnv?.length ? { secretEnv } : {}) });
-    if (r.code !== 0 || r.timedOut) throw new Error(r.timedOut ? 'timed out' : `exit ${r.code}: ${(r.stdout + r.stderr).trim()}`);
-    return r.stdout;
-  };
-  /** With a copy of the login of its own: for `factory quota`, where nothing else holds it. */
-  const usageText = async (t: ToolName): Promise<string | null> => {
-    if (!USAGE_COMMAND[t]) return null;
-    const home = prepareHome(root, t, authOf(t));
-    try { return await usageIn(t, [{ host: home.path, path: '/home/agent', readOnly: false }], home.secretEnv); } finally { home.dispose(); }
-  };
-  /** With the attempt's own home, so there is still one copy of the login while it runs. */
-  const usageWindows = async (tool: string, req: ContainerRequest) => {
+  /** What the tool installed here prints for its usage (null: it has none). The quota is the account's: see adapters/host-usage.ts. */
+  const hostText = async (t: ToolName): Promise<string | null> => { const argv = USAGE_COMMAND[t]; return argv ? onHost(argv) : null; };
+  /** The tool's limits now, kept for the page; null when it has none or cannot be read. */
+  const windowsOf = async (t: string): Promise<Window[] | null> => {
     try {
-      const text = await usageIn(tool as ToolName, req.mounts.filter((m) => m.path === '/home/agent'), req.secretEnv);
+      const text = await hostText(t as ToolName);
       if (text === null) return null;
-      const windows = parseUsage(tool as ToolName, text);
-      try { saveQuota(root, tool, windows, settings.limits.quotaReserve ?? RESERVE); } catch { /* the page's copy never stops an attempt */ }
+      const windows = parseUsage(t as ToolName, text);
+      try { saveQuota(root, t, windows, settings.limits.quotaReserve ?? RESERVE); } catch { /* the page's copy never stops an attempt */ }
       return windows;
     } catch { return null; }
   };
-  /** A tool's limits for the forecast: 'free' when it has none to read, null when it cannot be read (including not signed in). */
-  const readingOf = async (t: string): Promise<Reading> => {
-    if (!USAGE_COMMAND[t as ToolName]) return 'free';
-    if (unauthenticated(root, t as ToolName, authOf(t as ToolName))) return null;
-    const windows = parseUsage(t as ToolName, (await usageText(t as ToolName))!);
-    try { saveQuota(root, t, windows, settings.limits.quotaReserve ?? RESERVE); } catch { /* the page's copy never stops an approval */ }
-    return windows;
+  /** The last reading when it is under five minutes old, else a new one. */
+  const recentWindows = async (t: string) => {
+    const kept = readQuota(root).tools.find((k) => k.tool === t);
+    return kept && Date.now() - Date.parse(kept.at) < RECENT_MS ? kept.windows : windowsOf(t);
   };
+  /** A tool's limits for the forecast: 'free' when it has none to read, null when it cannot be read. */
+  const readingOf = async (t: string): Promise<Reading> => USAGE_COMMAND[t as ToolName] ? windowsOf(t) : 'free';
   const deps: Deps = {
-    root, run: metered(rawRun, { network: AGENT_NETWORK, reserve: settings.limits.quotaReserve ?? RESERVE, read: usageWindows, record: (line) => appendUsage(root, line) }), remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
+    root, run: metered(rawRun, { network: AGENT_NETWORK, reserve: settings.limits.quotaReserve ?? RESERVE, read: windowsOf, recent: recentWindows, record: (line) => appendUsage(root, line) }), remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
     say: (message) => console.log(printable(message)),
     quotaShort: (attempts) => fits({ costs: costs(readUsage(root)), reserve: settings.limits.quotaReserve ?? RESERVE, read: readingOf }, settings.roles, attempts),
     notify: popup,
@@ -259,7 +248,7 @@ async function main(): Promise<void> {
     }
     case 'quota': {
       const tools = [...new Set(Object.values(deps.settings.roles).flatMap((picks) => picks.map((p) => p.tool)))];
-      const readings = await quota({ unready: (t) => unauthenticated(root, t, authOf(t)), read: usageText }, tools);
+      const readings = await quota({ unready: () => null, read: hostText }, tools); // readable whether or not the factory has its own login
       for (const r of readings) if (r.windows.length) saveQuota(root, r.tool, r.windows, settings.limits.quotaReserve ?? RESERVE);
       for (const line of lines(readings)) console.log(line);
       const spent = costLines(costs(readUsage(root)));
