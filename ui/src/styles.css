@@ -93,3 +93,6 @@ div.prose { max-width: 70ch; overflow-wrap: anywhere; }
 .prose li { margin: 0.25rem 0; }
 .prose code { font-family: ui-monospace, monospace; font-size: 0.85em; background: var(--paper); }
 .prose pre.md-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+pre.log { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.forecast small { color: var(--quiet); }

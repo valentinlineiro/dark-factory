@@ -16,6 +16,13 @@
       </section>
     }
 
+    @if (s.busy && s.log) {
+      <section>
+        <h2>Working now</h2>
+        <pre class="log" aria-live="polite">{{ s.log }}</pre>
+      </section>
+    }
+
     @switch (s.need) {
       @case ('approval') {
         <section><h2>Done means</h2><div class="prose"><app-markdown [text]="s.done ?? 'No done.md was written.'" /></div></section>
@@ -49,6 +56,10 @@
       </section>
     }
 
+    @if (!s.busy && s.log) {
+      <details class="detail"><summary>What it printed</summary><pre class="log">{{ s.log }}</pre></details>
+    }
+
     <section>
       <h2>Criteria</h2>
       <ol class="criteria">
@@ -75,7 +86,13 @@
             <p class="more">{{ below() }}</p>
           }
         }
-        @case ('approval') { <p>{{ s.rehearsal ? 'Rehearsal on today’s code' : 'The new tests were not rehearsed.' }}</p>
+        @case ('approval') {
+          @if (s.forecast; as f) {
+            <p class="forecast">{{ f.fits ? 'Quota: covers this run and keeps your reserve.' : 'Quota: would not cover this run.' }}
+              <small>({{ readAge(f.readAt) }}; approving reads it again)</small></p>
+            @if (!f.fits) { <pre class="prose">{{ f.lines.join('\n') }}</pre> }
+          }
+          <p>{{ s.rehearsal ? 'Rehearsal on today’s code' : 'The new tests were not rehearsed.' }}</p>
           @if (s.rehearsal) { <pre class="prose">{{ s.rehearsal }}</pre> } }
         @case ('test-fix') { <p>Why the test is suspected</p><pre class="prose">{{ s.question }}</pre> }
         @default {

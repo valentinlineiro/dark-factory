@@ -62,6 +62,18 @@ test('shouldGiveTheResultsTheAttackAndTheOutputWhenTheRunRecordedThem', () => {
   assert.deepEqual(s.attack, { notes: 'one failed', protected: ['a.ts'], confidence: 40 });
   assert.deepEqual([s.progress, s.since, s.failed], ['10:05  verifying', '2026-12-01T11:00:00.000Z', 'ship']);
   assert.ok(s.output!.length === 4000 && s.output!.endsWith('END'));
+  assert.equal(s.log, '10:00  building\n10:05  verifying');
+});
+
+test('shouldKeepOnlyTheLastFortyProgressLinesInTheSheet', () => {
+  const base = root();
+  const dir = fakeRun(base, 'r1');
+  write(dir, 'progress.log', Array.from({ length: 100 }, (_, i) => `line ${i}`).join('\n') + '\n');
+  const lines = sheet(base, 'r1').log!.split('\n');
+  assert.deepEqual([lines.length, lines[0], lines.at(-1)], [40, 'line 60', 'line 99']);
+  const quiet = root();
+  fakeRun(quiet, 'r1');
+  assert.equal(sheet(quiet, 'r1').log, null); // nothing printed yet
 });
 
 test('shouldChangeTheVersionWhenTheStateOrDoneChanges', () => {

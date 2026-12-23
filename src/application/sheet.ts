@@ -107,6 +107,7 @@ export function sheet(root: string, id: string): Sheet {
     // A stop ends whatever command was working: that one did not fail.
     failed: action && action.code !== 0 && (state.phase !== 'stopped' || action.action === 'stop') ? action.action : null,
     stoppable: stoppable(state),
+    log: text(dir, 'progress.log')?.trim().split('\n').slice(-40).join('\n') || null,
     trying: trying(root)?.id === id ? trying(root)!.url : null,
   };
 }

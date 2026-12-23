@@ -42,7 +42,9 @@ export class App {
     const reserve = this.quota().reserve;
     // Nothing refreshes a reading by itself: after an hour it says how old it is, so it is not taken for today's.
     const hours = Math.floor((Date.now() - Date.parse(t.at)) / 3_600_000);
-    return [{ tool: t.tool, left: w.left!, scope: w.scope, resets: w.resets, at: t.at, low: reserve !== null && w.left! < reserve, age: hours >= 1 ? `read ${hours >= 48 ? `${Math.floor(hours / 24)} days` : `${hours} h`} ago` : '' }];
+    const fives = t.windows.filter((x) => x.window === 'five-hour' && x.left !== null);
+    const five = fives.length ? fives.reduce((a, b) => (b.left! < a.left! ? b : a)) : null;
+    return [{ tool: t.tool, left: w.left!, scope: w.scope, resets: w.resets, at: t.at, five: five?.left ?? null, fiveResets: five?.resets ?? null, low: reserve !== null && w.left! < reserve, age: hours >= 1 ? `read ${hours >= 48 ? `${Math.floor(hours / 24)} days` : `${hours} h`} ago` : '' }];
   }));
 
   selectedRow = computed(() => this.rows().find((r) => r.id === this.selected()));

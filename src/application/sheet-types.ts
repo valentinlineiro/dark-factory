@@ -14,6 +14,10 @@ export interface Sheet extends Row {
   attack: { notes: string; protected: string[]; confidence: number | null } | null;
   shots: { viewport: string; name: string }[]; output: string | null; failed: string | null;
   stoppable: boolean;
+  /** The last lines of what the run printed while it worked (progress.log). */
+  log: string | null;
+  /** Whether the quota left covers the whole run, as the last readings say. Only on a run waiting for approval. */
+  forecast?: ForecastView | null;
   /** Where this run's build is being served for the user to try, if it is. */
   trying: string | null;
 }
@@ -31,3 +35,6 @@ export interface QuotaView {
   reserve: number | null;
   tools: { tool: string; at: string; windows: { scope: string; window: string; left: number | null; resets: string | null }[]; signIn?: { from: string; to: string } }[];
 }
+
+/** The approval's quota check as the page can show it: from the last readings, not a new one (approving reads again). */
+export interface ForecastView { fits: boolean; lines: string[]; /** The oldest reading it used, or null when there is none. */ readAt: string | null }
