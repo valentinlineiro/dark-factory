@@ -5,18 +5,14 @@ primary_target: "ui/src/app/app.ts"
 related_targets: []
 ---
 
-# Surface: the factory's page (ui/)
-
-Mode: operate. Code-led. One expert user at the PC that runs the factory, arriving when it needs a
-decision. Job: decide on the spot (approve, answer, ship, test fix, verdict, roll back). Proof: only
-what the run recorded; what is missing is named. Chosen: "Proof sheet" (a proof signed off), from
-docs/design/2026-12-01-proof-sheet-sketch.html. Design doc: docs/superpowers/specs/2026-12-01-dark-factory-ui-slice1-design.md.
-Unresolved: before/after and "try it" arrive in slice 2.
+# Surface brief: dark-factory page (ui/src/app/app.ts)
+Mode: Operate. Audience: the owner, phone or PC, deciding in minutes. Job: see what needs me, read what "done" means, sign it off.
+Constraints: keep behavior, copy and tests; no cards/badges; state never by colour alone; sentence case; strict CSP (no external fonts).
 
 ## Direction contract
-THESIS: a change is a proof to read, annotate and sign off; not a CI dashboard of cards and badges.
-OWN-WORLD: one white sheet (#fdfdfb) on grey (#e4e6e8), black type (#111) in Libre Franklin 400/600/900, red (#c8102e) only for margin notes, a 5px red margin rule, square black sign-off buttons with 4px black outline.
-STORY: see what waits, read the change and what was not checked, sign it off or send it back.
-FIRST VIEWPORT: a thin header; a narrow list of runs waiting at left; the sheet, with the decision as the heading, the goal folded under it, the evidence in the main column and margin notes with the sign-off at the right.
-FORM: printer's proof sheet; grounded list position 1 (pick, chosen by the user over the roll). seed:a28432465a6e59e3
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+THESIS: The page is a signed production record: every run is a form with numbered steps, a result column, and a sign-off block. Refuses the CI dashboard of cards and badges.
+OWN-WORLD: Cool form stock (#f7f9fa) on a pale blue-grey desk, form-blue rules (#2f6f9f), dark ballpoint ink (#16233b), rubber-stamp violet (#6a2c91) for status stamps, carbonless canary (#fff0a6) only for what needs the owner. Square corners, 1px ruled tables, system sans with tabular numerals.
+STORY: The owner sees at once which runs need them, reads the numbered criteria against the rehearsal result, and signs: "Approve and build" in the sign-off block.
+FIRST VIEWPORT: Left, the run register (needs-you runs on canary rows first, then working, then set aside). Right, the open run as a form: a header row of Run, Project, Stage, Since; the heading as the question; the criteria table with a result column; the sign-off block (notes left, signature cell right) at the foot.
+FORM: batch record, ordered-list position 3 of 7, seed:2b627a2aa142f014
+FINISH: "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance"

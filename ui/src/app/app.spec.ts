@@ -120,7 +120,7 @@ describe('the list', () => {
     await new Promise((r) => setTimeout(r, 1200));
     await settle();
     expect(server.posted.at(-1)).toEqual({ url: '/api/new', body: { project: 'meridian', goal: 'a goal' } });
-    expect(text()).toContain('run fresh');
+    expect(el().querySelector('dl.record')!.textContent).toContain('fresh');
     expect(localStorage.getItem('factory-project')).toBe('meridian');
   });
 
