@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { homedir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { AGENT_NETWORK, ensureEgress, imageTools, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
@@ -20,6 +20,7 @@ import { popup, printable } from './adapters/notify.ts';
 import { loadState, runDir } from './adapters/store.ts';
 import { takeLock } from './adapters/lock.ts';
 import { OPTIONS } from './cli-options.ts';
+import { bashCompletion, detail, find, overview, suggest, usage } from './application/help.ts';
 import { randomBytes } from 'node:crypto';
 import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
@@ -47,35 +48,15 @@ import type { Deps } from './application/steps.ts';
 const steps = () => import('./application/steps.ts');
 
 const RECENT_MS = 5 * 60_000;
-const USAGE = `factory new <repo> "<goal>" [--project <name>]
-factory approve <run> [--run]
-factory run <run>
-factory answer <run> "<text>" [--add-runs N] [--add-hours H] [--rule ID=pass|fail]... [--redefine]
-factory recheck <run>
-factory fix-test <run> "<what is wrong>"
-factory verdict <run> yes|no
-factory ship <run> [--project <name>]
-factory rollback <run>
-factory stop <run>
-factory try <run>
-factory untry
-factory record
-factory doctor [--probe]
-factory quota
-factory init [--login] [--rebuild]
-factory upgrade
-factory login claude|agy|opencode
-factory tool add agy <path-to-binary>
-factory tool remove agy
-factory register <owner/repo> [--project <name>] [--branch main] [--workflow deploy.yml]
-factory unregister <owner/repo>
-factory home
-factory migrate
-factory prune [--days 14] [--dry-run]
-factory ui [--port 4300]`;
-
+/** A mistake in what the user typed: exit 2, with the command's own usage under it. An empty message says only that arguments are wrong. */
 class Usage extends Error {}
-const need = (value: string | undefined) => { if (!value) throw new Usage(USAGE); return value; };
+let current: string | undefined; // the command being run, for the usage line under a Usage error
+const need = (value: string | undefined) => { if (!value) throw new Usage(); return value; };
+const unknown = (word: string) => {
+  const guess = suggest(word);
+  return new Usage(`unknown command '${word}'${guess ? `: did you mean '${guess}'?` : ''}\nfactory help lists them`);
+};
+const color = () => Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
 
 /** Writes what the image holds (and the release and added tools it was made from) where `doctor` reads it. */
 const recordImage = (home: string, release: { version: string } | undefined) => () =>
@@ -88,8 +69,22 @@ async function main(): Promise<void> {
   });
   const [command, first, second, third] = positionals;
   const code = resolve(new URL('..', import.meta.url).pathname);
+  const rel = existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined;
+  if (values.version || command === 'version') return void console.log(`factory ${rel?.version ?? 'from a checkout (no release)'}`);
+  if (!command || command === 'help') {
+    if (first && !find(first)) throw unknown(first);
+    return void console.log(first ? detail(first, color()) : overview(color()));
+  }
+  if (!find(command) && command !== '__runs') throw unknown(command);
+  current = command;
+  if (values.help) return void console.log(detail(command, color()));
+  if (command === 'completion') {
+    if (first !== 'bash') throw new Usage('only bash is supported');
+    return void process.stdout.write(bashCompletion());
+  }
   const root = factoryHome(code); // the data: runs, records, logins, projects, settings
   if (command === 'home') return void console.log(root);
+  if (command === '__runs') return void console.log(readdirSync(join(root, 'runs')).filter((d) => existsSync(join(root, 'runs', d, 'state.json'))).join('\n')); // for tab completion
   if (command === 'init') {
     const to = process.env.FACTORY_HOME ? resolve(process.env.FACTORY_HOME) : join(homedir(), '.dark-factory');
     const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -139,7 +134,7 @@ async function main(): Promise<void> {
     };
     if (first === 'add') return void addTool(deps, release?.image, need(second), resolve(need(third)));
     if (first === 'remove') return void removeTool(deps, release?.image, need(second));
-    throw new Usage(USAGE);
+    throw new Usage();
   }
   if (command === 'migrate') {
     const to = process.env.FACTORY_HOME ? resolve(process.env.FACTORY_HOME) : join(homedir(), '.dark-factory');
@@ -303,14 +298,17 @@ async function main(): Promise<void> {
       break;
     }
     case 'verdict':
-      if (second !== 'yes' && second !== 'no') throw new Usage(USAGE);
+      if (second !== 'yes' && second !== 'no') throw new Usage();
       (await steps()).verdict(deps, runDir(root, need(first)), second);
       break;
-    default: throw new Usage(USAGE);
+    default: throw new Usage();
   } } finally { release(); }
 }
 
 main().catch((error) => {
-  console.error(printable(error instanceof Usage ? error.message : `factory: ${error.message}`));
-  process.exitCode = error instanceof Usage ? 2 : 1;
+  const mistake = error instanceof Usage || String(error.code).startsWith('ERR_PARSE_ARGS');
+  const said = error instanceof Usage ? error.message : String(error.message).split('. ')[0]; // parseArgs adds advice about `--` that does not help here
+  const hint = mistake && find(current) ? `\n\nUsage: ${usage(current!)}\nfactory help ${current} for more` : '';
+  console.error(printable(mistake ? `factory: ${said || 'wrong arguments'}${hint}` : `factory: ${error.message}`));
+  process.exitCode = mistake ? 2 : 1;
 });
