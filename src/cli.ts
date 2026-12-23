@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { homedir } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { AGENT_NETWORK, ensureEgress, imageTools, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
@@ -24,6 +24,8 @@ import { randomBytes } from 'node:crypto';
 import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
 import { init } from './application/init.ts';
+import { upgrade } from './application/upgrade.ts';
+import * as releases from './adapters/releases.ts';
 import { login } from './application/login.ts';
 import { addTool, removeTool, tagOf, type ToolDeps } from './application/local-tools.ts';
 import * as localTools from './adapters/local-tools.ts';
@@ -61,6 +63,7 @@ factory record
 factory doctor [--probe]
 factory quota
 factory init [--login] [--rebuild]
+factory upgrade
 factory login claude|agy|opencode
 factory tool add agy <path-to-binary>
 factory tool remove agy
@@ -104,6 +107,22 @@ async function main(): Promise<void> {
       say: (m) => console.log(m),
     }, { code, home: to, login: values.login, rebuild: values.rebuild,
       release: existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined });
+    return void (process.exitCode = ok ? 0 : 1);
+  }
+  if (command === 'upgrade') {
+    const here = existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined;
+    if (!here?.repo) throw new Usage('upgrade works from an installed release (its release.json names the repository to ask)');
+    const home = process.env.FACTORY_HOME ? resolve(process.env.FACTORY_HOME) : join(homedir(), '.dark-factory');
+    const factory = (dir: string, ...args: string[]) => spawnSync(process.execPath, [join(dir, 'src/cli.js'), ...args], { stdio: 'inherit', env: { ...process.env, FACTORY_HOME: home } }).status === 0;
+    const { ok } = await upgrade({
+      live: () => releases.live(home), available: () => releases.available(here.repo), installed: (v) => releases.installed(home, v), dir: (v) => releases.dirOf(home, v),
+      busy: () => releases.busy(home), download: (url) => releases.download(url), sha256: releases.sha256,
+      unpack: (bytes, v) => releases.unpack(home, bytes, v), discard: (v) => releases.discard(home, v),
+      prepare: (dir) => factory(dir, 'init', '--login') && factory(dir, 'doctor'),
+      restore: () => void spawnSync(process.execPath, [process.argv[1]!, 'init', '--login'], { stdio: 'inherit', env: { ...process.env, FACTORY_HOME: home } }),
+      link: (v) => releases.link(home, v), prune: (keep) => releases.prune(home, keep), shadow: () => releases.shadow(home),
+      say: (m) => console.log(m),
+    });
     return void (process.exitCode = ok ? 0 : 1);
   }
   if (command === 'login') {

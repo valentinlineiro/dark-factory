@@ -20,7 +20,7 @@ export interface InitDeps {
   say: (message: string) => void;
 }
 /** What a release says about itself (release.json): its version and the digest of the image it was built with. */
-export interface Release { version: string; image: string }
+export interface Release { version: string; image: string; repo?: string }
 export interface InitOptions { code: string; home: string; login?: boolean; rebuild?: boolean; release?: Release }
 
 /**

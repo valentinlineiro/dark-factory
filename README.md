@@ -44,6 +44,20 @@ start from `settings/tools.keys.json`: copy it to `<home>/settings/tools.json`. 
 
 ## Quick start
 
+### Installing and upgrading a release
+
+Download the release's tarball from its page, unpack it anywhere (for example `/tmp`) and run, the first time only:
+
+    node /tmp/dark-factory-<version>/src/cli.js upgrade
+
+`factory upgrade` is the only way a release gets deployed, and it needs no root and no other machine: it asks GitHub for the latest
+release of the repository (`repo` in the release's own `release.json`), downloads it, refuses it unless it is the sha256 the release
+published, unpacks it to `<home>/releases/<version>`, runs that release's `init --login` and `doctor`, and only then points
+`<home>/current` and `~/.local/bin/factory` at it. A release that fails its checks is removed and the running one stays (its image
+is put back). It refuses while a run is being worked on, keeps the previous release beside the new one, and says so when another
+`factory` earlier on your PATH would keep running the old one. Anyone who can publish a release of the repository can deploy it
+this way: the only check is that the download is what the release published.
+
 A release ships `src/` already compiled to JavaScript (`scripts/compile.ts`), so `factory home` answers in ~40 ms instead of ~110; a checkout runs the TypeScript as it is.
 
 You need Node 24, Docker, git, and an API key from Anthropic and from one more provider (see "API keys" above).
