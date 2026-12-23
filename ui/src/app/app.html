@@ -7,8 +7,8 @@
     @if (s.unjudged) { <span>{{ s.unjudged }} shipped without a verdict</span> }
   }
   @for (q of quotas(); track q.tool) {
-    <span [attr.title]="'Last read ' + (q.at | date: 'd MMM, HH:mm') + (q.resets ? ', the limit resets ' + q.resets : '')">
-      {{ q.tool }}: {{ q.left }}% of the week{{ q.low ? ' (below your reserve)' : '' }}{{ q.age ? ', ' + q.age : '' }}
+    <span [attr.title]="'Last read ' + (q.at | date: 'd MMM, HH:mm') + (q.resets ? ', the week resets ' + q.resets : '') + (q.fiveResets ? ', the 5 h window resets ' + q.fiveResets : '')">
+      {{ q.tool }}: {{ q.left }}% of the week{{ q.low ? ' (below your reserve)' : '' }}{{ q.five === null ? '' : ' · ' + q.five + '% of the 5 h window' + (q.five === 0 ? ' (spent)' : '') }}{{ q.age ? ', ' + q.age : '' }}
     </span>
   }
 </header>

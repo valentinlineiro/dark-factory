@@ -76,6 +76,18 @@ test('shouldAnswerOnlyTheTailnetNamesWhenTheyAreGivenAndStillNeedTheToken', asyn
   assert.equal((await s.raw('/api/runs', `100.64.0.9:${s.port}`, 'wrong')).status, 401);
 });
 
+test('shouldAddTheQuotaForecastToASheetWaitingForApprovalOnly', async () => {
+  const s = await serve();
+  write(s.base, 'settings/tools.json', JSON.stringify({ roles: { definer: [{ tool: 'claude', model: 'claude-sonnet-5-5' }] }, limits: {} }));
+  saveQuota(s.base, 'claude', [{ scope: 'all models', window: 'weekly', left: 65, resets: null }], 20, new Date('2026-12-23T10:00:00Z'));
+  const approval = await (await s.get('/api/runs/r1')).json();
+  assert.deepEqual([approval.forecast.fits, approval.forecast.readAt], [true, '2026-12-23T10:00:00.000Z']);
+  saveQuota(s.base, 'claude', [{ scope: 'all models', window: 'weekly', left: 25, resets: null }], 20);
+  assert.equal((await (await s.get('/api/runs/r1')).json()).forecast.fits, false);
+  fakeRun(s.base, 'r2', { phase: 'shipped' });
+  assert.equal((await (await s.get('/api/runs/r2')).json()).forecast, undefined);
+});
+
 test('shouldSendNosniffAndAContentSecurityPolicyOnEveryResponse', async () => {
   const s = await serve();
   for (const response of [await s.get('/'), await s.get('/api/runs'), await s.get('/api/runs', null), await s.get('/api/nothing')]) {

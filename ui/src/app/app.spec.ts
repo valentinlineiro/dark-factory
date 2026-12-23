@@ -234,6 +234,44 @@ describe('the sheets', () => {
     expect(el().querySelector('pre.md-code')!.textContent).toBe('Qué repasar\nAntes: 3');
   });
 
+  it('shouldShowTheFiveHourWindowNextToTheWeekAndSaySpentWhenItIsEmpty', async () => {
+    const at = new Date().toISOString();
+    const server = serve([sheet()]);
+    server.quota = { reserve: 20, tools: [
+      { tool: 'claude', at, windows: [{ scope: 'all models', window: 'five-hour', left: 10, resets: null }, { scope: 'all models', window: 'weekly', left: 71, resets: null }] },
+      { tool: 'agy', at, windows: [{ scope: 'all models', window: 'five-hour', left: 0, resets: null }, { scope: 'all models', window: 'weekly', left: 90, resets: null }] },
+    ] };
+    await open();
+    expect(text()).toContain('claude: 71% of the week · 10% of the 5 h window');
+    expect(text()).toContain('agy: 90% of the week · 0% of the 5 h window (spent)');
+  });
+
+  it('shouldShowWhatARunPrintsAsWorkingNowWhileBusyAndFoldedOtherwise', async () => {
+    serve([sheet({ busy: true, need: 'answer', log: '10:00  building\n10:05  verifying' })]);
+    await open();
+    expect(el().querySelector('pre.log[aria-live]')!.textContent).toBe('10:00  building\n10:05  verifying');
+    expect(text()).toContain('Working now');
+    fixture.destroy();
+    serve([sheet({ busy: false, log: '10:00  building' })]);
+    await open();
+    expect(el().querySelector('details pre.log')!.textContent).toBe('10:00  building');
+    expect(text()).not.toContain('Working now');
+  });
+
+  it('shouldSayWhetherTheQuotaCoversTheRunBeforeApprovingAndWhyNotWhenItDoesNot', async () => {
+    const at = new Date(Date.now() - 5 * 60_000).toISOString();
+    serve([sheet({ need: 'approval', forecast: { fits: true, lines: [], readAt: at } })]);
+    await open();
+    expect(text()).toContain('Quota: covers this run and keeps your reserve.');
+    expect(text()).toContain('read 5 min ago; approving reads it again');
+    fixture.destroy();
+    serve([sheet({ need: 'approval', forecast: { fits: false, lines: ['definer: no tool fits the quota\n  claude: all models weekly 25% left'], readAt: null } })]);
+    await open();
+    expect(text()).toContain('Quota: would not cover this run.');
+    expect(text()).toContain('definer: no tool fits the quota claude: all models weekly 25% left');
+    expect(text()).toContain('no reading yet');
+  });
+
   it('shouldNotSayAllPassWhenACriterionFailsOrIsUnjudged', async () => {
     serve([sheet({ criteria: [
       { id: 1, kind: 'test', text: 'a', status: 'pass', evidence: null },

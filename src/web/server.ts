@@ -6,9 +6,14 @@ import { timingSafeEqual } from 'node:crypto';
 import { extname, join, normalize, sep } from 'node:path';
 import { rows, sheet, shotPath } from '../application/sheet.ts';
 import { recordView } from '../application/record-view.ts';
-import { runDir } from '../adapters/store.ts';
+import { loadState, runDir } from '../adapters/store.ts';
 import { readQuota } from '../adapters/quota-snapshot.ts';
-import { repoOf } from '../adapters/home.ts';
+import { repoOf, settingsFile } from '../adapters/home.ts';
+import { forecastView } from '../application/forecast-view.ts';
+import { USAGE_COMMAND } from '../adapters/tools.ts';
+import { readUsage } from '../adapters/usage.ts';
+import { costs } from '../domain/usage.ts';
+import type { ForecastView } from '../application/sheet-types.ts';
 import { ACTIONS, decide, Refused } from './actions.ts';
 
 /** Starts a command on a run as its own process and calls exit when it ends. */
@@ -51,6 +56,16 @@ const matches = (given: unknown, token: string) =>
   typeof given === 'string' && Buffer.byteLength(given) === Buffer.byteLength(token) &&
   timingSafeEqual(Buffer.from(given), Buffer.from(token));
 
+/** The quota check for a run waiting for approval, from the settings, the ledger and the kept readings. Null when any of them cannot be read. */
+function forecastOf(options: Options, id: string): ForecastView | null {
+  try {
+    const state = loadState(runDir(options.root, id));
+    const settings = JSON.parse(readFileSync(settingsFile(options.code, options.root), 'utf8'));
+    return forecastView({ roles: settings.roles, costs: costs(readUsage(options.root)), quota: readQuota(options.root),
+      reserve: settings.limits?.quotaReserve, free: (tool) => !USAGE_COMMAND[tool as keyof typeof USAGE_COMMAND] }, state.maxAgentRuns - state.agentRuns);
+  } catch { return null; }
+}
+
 function api(options: Options, res: http.ServerResponse, parts: string[]): void {
   const [runs, id, shots, viewport, name] = parts;
   if (runs === 'projects' && parts.length === 1) return sendJson(res, 200, startable(options.root, options.code));
@@ -58,7 +73,10 @@ function api(options: Options, res: http.ServerResponse, parts: string[]): void 
   if (runs === 'record' && parts.length === 1) return sendJson(res, 200, recordView(options.root));
   if (runs !== 'runs') return send(res, 404, 'not found');
   if (id === undefined) return sendJson(res, 200, rows(options.root));
-  if (shots === undefined) return sendJson(res, 200, sheet(options.root, id));
+  if (shots === undefined) {
+    const one = sheet(options.root, id);
+    return sendJson(res, 200, one.need === 'approval' ? { ...one, forecast: forecastOf(options, id) } : one);
+  }
   if (shots !== 'shots' || parts.length !== 5) return send(res, 404, 'not found');
   send(res, 200, readFileSync(shotPath(runDir(options.root, id), viewport!, name!)), 'image/png');
 }

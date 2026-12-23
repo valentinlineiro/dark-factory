@@ -5,7 +5,7 @@ import { Api } from './api';
 import { Confirm } from './confirm';
 import { MarkdownView } from './markdown-view';
 import { Shots } from './shots';
-import { STATUS, STOPS, attackSummary, heading, tally } from './words';
+import { STATUS, STOPS, attackSummary, heading, readAge, tally } from './words';
 
 type Asking = { action: 'ship' | 'rollback' | 'resume' | 'stop'; yes: string; what: string; version: string };
 
@@ -16,6 +16,7 @@ type Asking = { action: 'ship' | 'rollback' | 'resume' | 'stop'; yes: string; wh
 })
 export class SheetView {
   sheet = input.required<Sheet>();
+  protected readAge = readAge;
   /** The factory cannot be reached: nothing may be sent from an old sheet. */
   stale = input(false);
   acted = output();

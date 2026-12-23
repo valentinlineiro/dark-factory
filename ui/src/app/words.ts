@@ -58,3 +58,10 @@ export function attackSummary(s: Sheet): AttackSummary {
   open.push(s.confidence === null ? 'No confidence score.' : `Confidence ${s.confidence}; it ships alone from ${s.threshold}.`);
   return { open, unchecked: list(lines, 'Not checked: '), concerns: list(lines, 'Concerns: '), raw: tests.length ? notes : '' };
 }
+
+/** How old a reading is, in words ("read 5 min ago"); "no reading yet" when there is none. */
+export function readAge(at: string | null, now = Date.now()): string {
+  if (!at) return 'no reading yet';
+  const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60_000));
+  return `read ${minutes < 60 ? `${minutes} min` : minutes < 2880 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} days`} ago`;
+}
