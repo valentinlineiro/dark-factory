@@ -1,4 +1,5 @@
-// The proof sheet: the change in the main column, what was and was not checked in the margin, sign-off below it.
+import { DatePipe } from '@angular/common';
+// The batch record: the change in the main column, what was and was not checked beside the signature, sign-off below it.
 import { Component, computed, effect, inject, input, linkedSignal, output, signal, untracked } from '@angular/core';
 import type { Sheet } from '../../../src/application/sheet-types';
 import { Api } from './api';
@@ -11,7 +12,7 @@ type Asking = { action: 'ship' | 'rollback' | 'resume' | 'stop'; yes: string; wh
 
 @Component({
   selector: 'app-sheet',
-  imports: [Confirm, MarkdownView, Shots],
+  imports: [Confirm, MarkdownView, Shots, DatePipe],
   templateUrl: './sheet-view.html',
 })
 export class SheetView {
