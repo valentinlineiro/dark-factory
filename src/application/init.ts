@@ -16,7 +16,7 @@ export interface InitDeps {
   /** Pulls a release's image by digest and tags it dark-factory:latest. */
   pull: (ref: string) => void;
   /** Tools the owner added on top of a release image (<home>/tools), see local-tools.ts. */
-  layers: Pick<LayerDeps, 'added' | 'labelled' | 'build'>;
+  layers: Pick<LayerDeps, 'added' | 'labelled' | 'build' | 'record'>;
   say: (message: string) => void;
 }
 /** What a release says about itself (release.json): its version and the digest of the image it was built with. */
@@ -68,6 +68,7 @@ export function init(deps: InitDeps, { code, home, login = false, rebuild = fals
     deps.say(login ? 'Building the image with the agent CLIs installed on this machine…' : 'Building the image (installs the agent CLIs inside it)…');
     deps.build(login);
   }
+  if (!release) deps.layers.record(); // a release's layer() records itself
   deps.say(login
     ? `\nNext:\n  src/cli.ts login claude   (and ${release ? 'opencode' : 'agy, opencode'}, as your settings use them)\n  src/cli.ts doctor\n  src/cli.ts ui`
     : `\nNext:\n  export ANTHROPIC_API_KEY=…   and the key of the builder's provider (see README: API keys), or put them in ${join(home, 'keys.env')}\n  src/cli.ts doctor\n  add ${join(home, 'projects/<name>.json')} for each repository (see projects/piano-coach.json), then: src/cli.ts ui`);

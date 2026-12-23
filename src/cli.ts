@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { AGENT_NETWORK, ensureEgress, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
+import { AGENT_NETWORK, ensureEgress, imageTools, runContainer as unlimited, removeContainer, imageHas, runInteractive, type RunContainer } from './adapters/docker.ts';
 import { ensureRoom, prune } from './adapters/prune.ts';
 import { factoryHome, migrate, privateLoginDir, repoOf, settingsFile } from './adapters/home.ts';
 import type { ToolName } from './adapters/tools.ts';
@@ -27,10 +27,11 @@ import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
 import { init } from './application/init.ts';
 import { login } from './application/login.ts';
-import { addTool, removeTool, type ToolDeps } from './application/local-tools.ts';
+import { addTool, removeTool, tagOf, type ToolDeps } from './application/local-tools.ts';
 import * as localTools from './adapters/local-tools.ts';
 import { doctor, plainReason, stamp, staleness, type Stamp } from './application/doctor.ts';
-import { check } from './application/check.ts';
+import { check, seen } from './application/check.ts';
+import { readManifest, writeManifest } from './adapters/image-manifest.ts';
 import { costLines, lines, parseUsage, quota } from './application/quota.ts';
 import { metered } from './application/meter.ts';
 import { fits } from './application/forecast.ts';
@@ -72,6 +73,10 @@ factory ui [--port 4300]`;
 class Usage extends Error {}
 const need = (value: string | undefined) => { if (!value) throw new Usage(USAGE); return value; };
 
+/** Writes what the image holds (and the release and added tools it was made from) where `doctor` reads it. */
+const recordImage = (home: string, release: { version: string } | undefined) => () =>
+  writeManifest(home, { release: release?.version ?? null, layers: tagOf(localTools.added(home)), tools: imageTools(Object.keys(LOGIN_COMMAND)) });
+
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -94,7 +99,7 @@ async function main(): Promise<void> {
       },
       imageVersion: () => { try { return sh('docker', ['image', 'inspect', '-f', '{{index .Config.Labels "df.release"}}', 'dark-factory:latest']).trim() || undefined; } catch { return undefined; } },
       pull: (ref) => { execFileSync('docker', ['pull', ref], { stdio: 'inherit' }); execFileSync('docker', ['tag', ref, 'dark-factory:latest']); },
-      layers: { added: () => localTools.added(to), labelled: localTools.labelled, build: (base, names, tag) => localTools.build(to, base, names, tag) },
+      layers: { added: () => localTools.added(to), labelled: localTools.labelled, build: (base, names, tag) => localTools.build(to, base, names, tag), record: recordImage(root, existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined) }, // where doctor reads it: root, not `to`
       say: (m) => console.log(m),
     }, { code, home: to, login: values.login, rebuild: values.rebuild,
       release: existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined });
@@ -108,7 +113,7 @@ async function main(): Promise<void> {
     const release = existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined;
     const deps: ToolDeps = {
       allowed: ['agy'], isExecutable: localTools.isElf, store: (n, f) => localTools.store(root, n, f), drop: (n) => localTools.drop(root, n),
-      added: () => localTools.added(root), labelled: localTools.labelled, build: (base, names, tag) => localTools.build(root, base, names, tag),
+      added: () => localTools.added(root), labelled: localTools.labelled, build: (base, names, tag) => localTools.build(root, base, names, tag), record: recordImage(root, release),
       pull: (ref) => { execFileSync('docker', ['pull', ref], { stdio: 'inherit' }); execFileSync('docker', ['tag', ref, 'dark-factory:latest']); },
       say: (m) => console.log(m),
     };
@@ -231,7 +236,10 @@ async function main(): Promise<void> {
     }
     case 'doctor': {
       if (!values.probe) { // no model is asked: the image, the sign-ins and the roles
-        const { tools, problems } = check({ inImage: imageHas, unauthenticated: (t) => unauthenticated(root, t, settings.auth?.[t] ?? 'login'),
+        const rel = existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined;
+        const image = seen(readManifest(root), { release: rel?.version ?? null, layers: tagOf(localTools.added(root)) });
+        if ('why' in image) { console.log(`FAIL image     ${image.why}`); process.exitCode = 1; break; }
+        const { tools, problems } = check({ inImage: (t) => image.tools.includes(t), unauthenticated: (t) => unauthenticated(root, t, settings.auth?.[t] ?? 'login'),
           unreadable: (t) => { const program = USAGE_COMMAND[t]?.[0]; return program && !onPath(program) ? `${program} is not on the PATH here, so its quota cannot be read and no attempt would start` : null; } }, deps.settings.roles);
         for (const t of tools) console.log(`${t.ready ? 'ok  ' : 'FAIL'} ${t.tool.padEnd(9)} ${t.detail}`);
         for (const problem of problems) console.log(`! ${problem}`);

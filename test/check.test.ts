@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { check, type CheckDeps } from '../src/application/check.ts';
+import { check, seen, type CheckDeps } from '../src/application/check.ts';
 import { unauthenticated, type ToolName } from '../src/adapters/tools.ts';
 import type { Pick } from '../src/application/agent.ts';
 
@@ -47,4 +47,12 @@ test('shouldSeeASignInByItsCredentialFileAndAKeyByItsVariable', () => {
 test('shouldNotCallAToolReadyWhenItsQuotaCannotBeReadHere', () => {
   const r = check({ ...ready, unreadable: (t) => (t === 'agy' ? 'agy is not on the PATH here' : null) }, roles({ builder: [pick('agy', 'google')] }));
   assert.deepEqual(r.tools.find((t) => t.tool === 'agy'), { tool: 'agy', ready: false, detail: 'agy is not on the PATH here' });
+});
+
+test('shouldReadTheToolsFromTheRecordAndSayWhyWhenItCannotBeTrusted', () => {
+  const now = { release: 'v0.1.2', layers: 'abc' };
+  assert.deepEqual(seen({ release: 'v0.1.2', layers: 'abc', tools: ['claude'] }, now), { tools: ['claude'] });
+  assert.match((seen(null, now) as { why: string }).why, /not been recorded: run factory init/);
+  assert.match((seen({ release: 'v0.1.1', layers: 'abc', tools: ['claude'] }, now) as { why: string }).why, /changed since.*run factory init/); // a new release
+  assert.match((seen({ release: 'v0.1.2', layers: '', tools: ['claude'] }, now) as { why: string }).why, /changed since/); // agy added after
 });

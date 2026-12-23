@@ -11,10 +11,10 @@ function world(over: Partial<InitDeps> = {}) {
   mkdirSync(join(code, 'settings'));
   writeFileSync(join(code, 'settings/tools.json'), '{"which":"login"}');
   writeFileSync(join(code, 'settings/tools.keys.json'), '{"which":"keys"}');
-  const said: string[] = [], built: boolean[] = [], pulled: string[] = [];
+  const said: string[] = [], built: boolean[] = [], pulled: string[] = [], recorded: string[] = [];
   const deps: InitDeps = { node: '24.1.0', docker: () => '27.0', git: () => true, hasImage: () => false, imageVersion: () => undefined, pull: (ref) => { pulled.push(ref); },
-    build: (fromHost) => { built.push(fromHost); }, layers: { added: () => [], labelled: () => '', build: () => { throw new Error('no tools were added'); } }, say: (m) => said.push(m), ...over };
-  return { code, home, said, built, pulled, deps, run: (o: object = {}) => init(deps, { code, home, ...o }) };
+    build: (fromHost) => { built.push(fromHost); }, layers: { added: () => [], labelled: () => '', record: () => { recorded.push('image'); }, build: () => { throw new Error('no tools were added'); } }, say: (m) => said.push(m), ...over };
+  return { code, home, said, built, pulled, recorded, deps, run: (o: object = {}) => init(deps, { code, home, ...o }) };
 }
 
 test('shouldListEveryProblemWithTheMachineAndChangeNothingWhenThereIsOne', () => {
@@ -102,9 +102,21 @@ test('shouldKeepAgyInTheLoginSettingsWhenTheImageIsBuiltFromThisMachinesCLIs', (
 
 test('shouldLayerTheAddedToolsOnTheReleaseImageAndKeepAgyInTheSettingsWhenAgyWasAdded', () => {
   const built: string[] = [];
-  const w = world({ layers: { added: () => [{ name: 'agy', digest: 'd1' }], labelled: () => '', build: (base, names) => { built.push(`${base} ${names}`); } } });
+  const w = world({ layers: { added: () => [{ name: 'agy', digest: 'd1' }], labelled: () => '', record: () => {}, build: (base, names) => { built.push(`${base} ${names}`); } } });
   writeFileSync(join(w.code, 'settings/tools.json'), loginTemplate);
   w.run({ login: true, release });
   assert.deepEqual(built, [`${release.image} agy`]);
   assert.equal(readFileSync(join(w.home, 'settings/tools.json'), 'utf8'), loginTemplate);
+});
+
+test('shouldRecordWhatTheImageHoldsOnceWhetherItIsBuiltHereOrAReleaseOne', () => {
+  const local = world();
+  local.run();
+  assert.deepEqual(local.recorded, ['image']);
+  const release = world({ imageVersion: () => 'v0.1.1' });
+  release.run({ release: { version: 'v0.1.1', image: 'ghcr.io/o/df@sha256:abc' } });
+  assert.deepEqual(release.recorded, ['image']); // by layer(), not twice
+  const broken = world({ node: '20.0.0' });
+  broken.run();
+  assert.deepEqual(broken.recorded, []);
 });

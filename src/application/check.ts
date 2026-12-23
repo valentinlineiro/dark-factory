@@ -14,6 +14,19 @@ export interface CheckDeps {
   /** Why the quota of the tool cannot be read here (its usage command is not on the PATH), or null; a tool with no quota to read is always readable. */
   unreadable: (tool: ToolName) => string | null;
 }
+/** What `init` and `tool add|remove` saw in dark-factory:latest when they made it final (records/image.json). */
+export interface Manifest { release: string | null; layers: string; tools: string[] }
+
+/**
+ * The tools the image has, from that record, or why it cannot be trusted: nothing recorded, or the release or the added
+ * tools changed since (the image is made only by `init` and `tool`, so a mismatch means one of them has not run since).
+ */
+export function seen(recorded: Manifest | null, now: { release: string | null; layers: string }): { tools: string[] } | { why: string } {
+  if (!recorded) return { why: 'the image has not been recorded: run factory init' };
+  if (recorded.release !== now.release || recorded.layers !== now.layers) return { why: 'the release or the added tools changed since the image was recorded: run factory init' };
+  return { tools: recorded.tools };
+}
+
 export interface ToolStatus { tool: ToolName; ready: boolean; detail: string }
 export interface Checked { tools: ToolStatus[]; problems: string[] }
 
