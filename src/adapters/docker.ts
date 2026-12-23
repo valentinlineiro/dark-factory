@@ -68,17 +68,18 @@ export function runInteractive(home: string, argv: string[]): number {
 
 const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-/** Makes the internal network and the proxy that is its only exit; recreates the proxy when the list changed. */
+/** Makes the internal network and the proxy that is its only exit; recreates the proxy when the list, the release or its state changed. */
 export function ensureEgress(imageDir: string, allow: string[]): void {
-  const list = allow.join(',');
+  const list = allow.join(','), dir = resolve(imageDir);
   try { docker('network', 'inspect', AGENT_NETWORK); } catch { docker('network', 'create', '--internal', AGENT_NETWORK); }
   let label = '';
-  try { label = docker('inspect', '-f', '{{index .Config.Labels "df.allow"}} {{.State.Running}}', PROXY); } catch { /* none yet */ }
-  if (label !== `${list} true`) {
+  // The proxy runs the proxy file of the release it was made for, and restarts with the machine: it must follow the release (an upgrade deletes the old one) and be running, not looping on a missing file.
+  try { label = docker('inspect', '-f', '{{index .Config.Labels "df.allow"}} {{.State.Status}} {{index .Config.Labels "df.dir"}}', PROXY); } catch { /* none yet */ }
+  if (label !== `${list} running ${dir}`) {
     removeContainer(PROXY);
     docker('run', '-d', '--name', PROXY, '--restart', 'unless-stopped', '--network', 'bridge', '--cap-drop=ALL',
-      '--security-opt=no-new-privileges', '--read-only', '--label', `df.allow=${list}`, '-e', `EGRESS_ALLOW=${list}`,
-      '-v', `${resolve(imageDir)}:/factory:ro`, IMAGE, 'node', '/factory/egress-proxy.mjs'); // absolute: a relative path is a volume name to docker
+      '--security-opt=no-new-privileges', '--read-only', '--label', `df.allow=${list}`, '--label', `df.dir=${dir}`, '-e', `EGRESS_ALLOW=${list}`,
+      '-v', `${dir}:/factory:ro`, IMAGE, 'node', '/factory/egress-proxy.mjs'); // absolute: a relative path is a volume name to docker
   }
   joinAgents();
 }
