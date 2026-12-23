@@ -16,7 +16,11 @@ export type Start = (id: string, action: string, args: string[], exit: () => voi
 /** Starts `factory new` for a run that has no id yet. */
 export type Begin = (args: string[]) => void;
 /** root: the data home. code: the checkout, which the page's own files and the repositories beside it belong to. */
-export interface Options { root: string; code: string; token: string; start: Start; begin: Begin; dist: string }
+export interface Options {
+  root: string; code: string; token: string; start: Start; begin: Begin; dist: string;
+  /** The names the page may be reached by (with the port). Default: this machine's own. Anything else is refused. */
+  hosts?: string[];
+}
 
 /** Projects the page may start a run for: a `projects/<name>.json` whose repository is where `repoOf` says. */
 export const startable = (root: string, code: string) => {
@@ -117,8 +121,8 @@ export function createServer(options: Options): http.Server {
   }
   const server = http.createServer(async (req, res) => {
     const { port } = server.address() as { port: number };
-    // A page on another site that resolves its own name to 127.0.0.1 arrives with that name.
-    if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host ?? '')) return send(res, 403, 'forbidden');
+    // A page on another site that resolves its own name to this address arrives with that name.
+    if (!(options.hosts ?? ['127.0.0.1', 'localhost']).map((h) => `${h}:${port}`).includes(req.headers.host ?? '')) return send(res, 403, 'forbidden');
     try {
       const raw = (req.url ?? '/').split('?')[0]!;
       if (!raw.startsWith('/api/')) return page(options.dist, res, decodeURIComponent(raw));

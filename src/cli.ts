@@ -242,12 +242,14 @@ async function main(): Promise<void> {
       const port = number(values.port) ?? 4300;
       const token = randomBytes(32).toString('hex');
       const { createServer } = await import('./web/server.ts'), { beginner, starter } = await import('./web/start.ts');
-      const server = createServer({ root, token, code, start: starter(root, code), begin: beginner(root, code), dist: join(code, 'ui/dist/browser') });
+      // On the tailnet the page listens on this machine's Tailscale address only: not the LAN, not localhost.
+      const net = values.tailscale ? (await import('./adapters/tailscale.ts')).readTailnet() : undefined;
+      const server = createServer({ root, token, code, start: starter(root, code), begin: beginner(root, code), dist: join(code, 'ui/dist/browser'), hosts: net?.names });
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen(port, '127.0.0.1', resolve);
+        server.listen(port, net?.ip ?? '127.0.0.1', resolve);
       });
-      console.log(`The factory's page: http://127.0.0.1:${port}/#k=${token}\nThe link is the key: do not share it. Ctrl-C stops the page, not the runs.`);
+      console.log(`The factory's page: http://${net ? net.names.at(-1) : '127.0.0.1'}:${port}/#k=${token}\nThe link is the key: do not share it${net ? '; it works from any device on your tailnet that can reach this machine' : ''}. Ctrl-C stops the page, not the runs.`);
       break;
     }
     case 'doctor': {
