@@ -14,7 +14,7 @@ node --disable-warning=ExperimentalWarning scripts/compile.ts "$stage/$name/src"
 cp -r prompts settings package.json README.md "$stage/$name/"
 mkdir "$stage/$name/image" && git ls-files image | sed 's|^image/||' | (cd image && xargs -I{} cp --parents {} "$stage/$name/image/")
 cp -r ui/dist/browser "$stage/$name/ui/dist/browser"
-printf '{"version":"%s","image":"%s"}\n' "$version" "$image" > "$stage/$name/release.json"
+printf '{"version":"%s","image":"%s","repo":"%s"}\n' "$version" "$image" "${GITHUB_REPOSITORY:-}" > "$stage/$name/release.json"
 tar -C "$stage" -czf "$out/$name.tar.gz" "$name"
 (cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 rm -rf "$stage"
