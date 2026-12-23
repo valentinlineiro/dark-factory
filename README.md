@@ -192,6 +192,10 @@ is still required. The traffic is plain HTTP inside the WireGuard tunnel. Anyone
 let reach the machine can reach the port, so the key is what stands between them and "ship": keep the link
 private. The key is new at every start, so a stopped page leaves no working link behind.
 
+`--keep-key` keeps the key in `<home>/ui-key` (mode 600) instead, so the link survives a restart: that is what a service needs. The
+host's playbook runs `factory ui --tailscale --keep-key` as the user service `factory-ui`; `factory upgrade` restarts it on the
+new release. Delete the file to retire the old link.
+
 ## Faulty tests
 
 When the same test fails two builds in a row, the judge says whether the build or the test is at fault.

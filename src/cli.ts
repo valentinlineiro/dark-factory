@@ -119,6 +119,8 @@ async function main(): Promise<void> {
       link: (v) => releases.link(home, v), prune: (keep) => releases.prune(home, keep), shadow: () => releases.shadow(home),
       say: (m) => console.log(m),
     });
+    // The page, when kept as a service, runs the code just replaced: it starts again on the new one (nothing happens if there is none).
+    if (ok) spawnSync('systemctl', ['--user', 'try-restart', 'factory-ui'], { stdio: 'ignore' });
     return void (process.exitCode = ok ? 0 : 1);
   }
   if (command === 'login') {
@@ -255,7 +257,7 @@ async function main(): Promise<void> {
           newest = { at: Date.now(), version: await releases.latestVersion(releaseJson.repo).catch(() => null) };
         return { version: releaseJson?.version ?? null, latest: newest?.version ?? null, health: machineHealth() };
       };
-      const token = randomBytes(32).toString('hex');
+      const token = values['keep-key'] ? (await import('./adapters/ui-key.ts')).keptKey(root) : randomBytes(32).toString('hex');
       const { createServer } = await import('./web/server.ts'), { beginner, starter } = await import('./web/start.ts');
       // On the tailnet the page listens on this machine's Tailscale address only: not the LAN, not localhost.
       const net = values.tailscale ? (await import('./adapters/tailscale.ts')).readTailnet() : undefined;
@@ -264,7 +266,7 @@ async function main(): Promise<void> {
         server.once('error', reject);
         server.listen(port, net?.ip ?? '127.0.0.1', resolve);
       });
-      console.log(`The factory's page: http://${net ? net.names.at(-1) : '127.0.0.1'}:${port}/#k=${token}\nThe link is the key: do not share it${net ? '; it works from any device on your tailnet that can reach this machine' : ''}. Ctrl-C stops the page, not the runs.`);
+      console.log(`The factory's page: http://${net ? net.names.at(-1) : '127.0.0.1'}:${port}/#k=${token}\nThe link is the key: do not share it${net ? '; it works from any device on your tailnet that can reach this machine' : ''}. ${values['keep-key'] ? 'The key is kept in ' + join(root, 'ui-key') + ', so this link works after a restart.' : ''} Ctrl-C stops the page, not the runs.`);
       break;
     }
     case 'doctor': {
