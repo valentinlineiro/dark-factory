@@ -13,7 +13,7 @@ import { forecastView } from '../application/forecast-view.ts';
 import { USAGE_COMMAND } from '../adapters/tools.ts';
 import { readUsage } from '../adapters/usage.ts';
 import { costs } from '../domain/usage.ts';
-import type { ForecastView } from '../application/sheet-types.ts';
+import type { ForecastView, MachineView } from '../application/sheet-types.ts';
 import { ACTIONS, decide, Refused } from './actions.ts';
 
 /** Starts a command on a run as its own process and calls exit when it ends. */
@@ -25,6 +25,8 @@ export interface Options {
   root: string; code: string; token: string; start: Start; begin: Begin; dist: string;
   /** The names the page may be reached by (with the port). Default: this machine's own. Anything else is refused. */
   hosts?: string[];
+  /** This machine's release and health, for the page's machine view. */
+  machine?: () => Promise<MachineView>;
 }
 
 /** Projects the page may start a run for: a `projects/<name>.json` whose repository is where `repoOf` says. */
@@ -146,6 +148,7 @@ export function createServer(options: Options): http.Server {
       if (!raw.startsWith('/api/')) return page(options.dist, res, decodeURIComponent(raw));
       if (!matches(req.headers['x-factory-token'], options.token)) return send(res, 401, 'the link has no valid key');
       const parts = raw.slice('/api/'.length).split('/').map(decodeURIComponent);
+      if (req.method === 'GET' && parts.length === 1 && parts[0] === 'machine' && options.machine) return sendJson(res, 200, await options.machine());
       if (req.method === 'POST') await act(req, res, parts);
       else api(options, res, parts);
     } catch (error) {

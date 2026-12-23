@@ -183,6 +183,8 @@ It shows what the factory is waiting for and lets you approve, answer, ship, rol
 give a verdict. It listens on this machine only, needs the key in the link, and runs the same commands as
 the terminal, one at a time per run. Stopping it does not stop a run.
 
+The header's "Machine" opens this machine's view: the installed release and whether a newer one exists (asked of GitHub at most every half hour), and the same checks as `factory doctor` without a model (image, sign-ins, roles). It only tells you: updating stays `factory upgrade` in a terminal on the machine, because it replaces the software the page itself runs from.
+
 `factory ui --tailscale` serves it on this machine's Tailscale address instead of localhost, so your other
 devices (phone, iPad, laptop) can open it without an SSH tunnel. It listens on that address only (not the
 LAN, not localhost) and answers only to that address and the machine's MagicDNS name; the key in the link

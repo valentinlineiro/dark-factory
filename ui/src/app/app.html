@@ -1,6 +1,9 @@
 <header>
   <strong>dark-factory</strong>
   <button type="button" class="link" [attr.aria-pressed]="showRecord()" (click)="toggleRecord()">Record</button>
+  @if (machine()) {
+    <button type="button" class="link" [attr.aria-pressed]="showMachine()" (click)="toggleMachine()">Machine{{ attention() ? ' (' + attention() + ')' : '' }}</button>
+  }
   <span>{{ waiting().length ? 'Needs you: ' + waiting().length : 'Nothing needs you' }}</span>
   @if (record()?.star; as s) {
     <span>Clean ships: {{ s.clean }} of {{ s.approved }}</span>
@@ -77,7 +80,26 @@
       }
     </nav>
     <main>
-      @if (showRecord()) {
+      @if (showMachine() && machine(); as m) {
+        <div class="sheet">
+          <h2>This machine</h2>
+          <p>Installed: <strong>{{ m.version ?? 'a checkout, not an installed release' }}</strong>.
+            @if (m.version && !m.latest) { The newest release could not be asked just now. }
+            @if (m.version && m.latest === m.version) { It is the newest. }
+            @if (m.version && m.latest && m.latest !== m.version) { The newest is <strong>{{ m.latest }}</strong>. To update, run <code>factory upgrade</code> on this machine: it needs nothing from this page, and it waits while a run is working. }</p>
+          <h2>Can the factory work?</h2>
+          @if (m.health.image) {
+            <p role="alert">{{ m.health.image }}</p>
+          } @else {
+            <ul class="tools">@for (t of m.health.tools; track t.tool) {
+              <li><strong [class]="t.ready ? 'pass' : 'fail'">{{ t.ready ? 'ready' : 'not ready' }}</strong> {{ t.tool }}: {{ t.detail }}</li>
+            }</ul>
+            @for (p of m.health.problems; track $index) { <p class="problem-line">{{ p }}</p> }
+            @for (w of m.health.warnings; track $index) { <p class="problem-line">{{ w }}</p> }
+            @if (!m.health.problems.length && !m.health.warnings.length) { <p>No problems. Nothing was asked of any model: <code>factory doctor --probe</code> does that and spends quota.</p> }
+          }
+        </div>
+      } @else if (showRecord()) {
         <div class="sheet">
           @if (record(); as r) {
             <h2>Clean ships</h2>

@@ -31,18 +31,19 @@ import { login } from './application/login.ts';
 import { addTool, removeTool, tagOf, type ToolDeps } from './application/local-tools.ts';
 import * as localTools from './adapters/local-tools.ts';
 import { doctor, plainReason, stamp, staleness, type Stamp } from './application/doctor.ts';
-import { check, seen } from './application/check.ts';
+import { health } from './application/health.ts';
 import { readManifest, writeManifest } from './adapters/image-manifest.ts';
 import { costLines, lines, parseUsage, quota } from './application/quota.ts';
 import { metered } from './application/meter.ts';
 import { fits } from './application/forecast.ts';
 import { RESERVE, type Reading } from './domain/forecast.ts';
-import { parseSignInEnd, signInWarning, type Window } from './domain/quota.ts';
+import { parseSignInEnd, type Window } from './domain/quota.ts';
 import { costs } from './domain/usage.ts';
 import { appendUsage, readUsage } from './adapters/usage.ts';
 import { readQuota, saveQuota } from './adapters/quota-snapshot.ts';
 import { onHost, onPath } from './adapters/host-usage.ts';
 import type { Deps } from './application/steps.ts';
+import type { MachineView } from './application/sheet-types.ts';
 
 // What a command does not use is not loaded: the web server and the steps cost about 65 of the ~110 ms the CLI took to start.
 const steps = () => import('./application/steps.ts');
@@ -181,6 +182,13 @@ async function main(): Promise<void> {
     },
     settings,
   };
+  const releaseJson = existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined;
+  /** `factory doctor` without a model, as data: the image, the sign-ins and the roles. */
+  const machineHealth = () => health({
+    recorded: readManifest(root), now: { release: releaseJson?.version ?? null, layers: tagOf(localTools.added(root)) }, roles: deps.settings.roles, quota: readQuota(root),
+    check: { unauthenticated: (t) => unauthenticated(root, t, settings.auth?.[t] ?? 'login'),
+      unreadable: (t) => { const program = USAGE_COMMAND[t]?.[0]; return program && !onPath(program) ? `${program} is not on the PATH here, so its quota cannot be read and no attempt would start` : null; } },
+  });
   const number = (value: string | undefined) => {
     if (value === undefined) return undefined;
     if (!(Number(value) > 0)) throw new Usage(`not a positive number: ${value}`);
@@ -240,11 +248,18 @@ async function main(): Promise<void> {
     case 'rollback': await (await steps()).rollbackRun(deps, runDir(root, need(first))); break;
     case 'ui': {
       const port = number(values.port) ?? 4300;
+      // The newest release is asked of GitHub at most every half hour, and a failure is remembered for five minutes: the page polls.
+      let newest: { at: number; version: string | null } | undefined;
+      const machineView = async (): Promise<MachineView> => {
+        if (releaseJson?.repo && (!newest || Date.now() - newest.at > (newest.version ? 30 : 5) * 60_000))
+          newest = { at: Date.now(), version: await releases.latestVersion(releaseJson.repo).catch(() => null) };
+        return { version: releaseJson?.version ?? null, latest: newest?.version ?? null, health: machineHealth() };
+      };
       const token = randomBytes(32).toString('hex');
       const { createServer } = await import('./web/server.ts'), { beginner, starter } = await import('./web/start.ts');
       // On the tailnet the page listens on this machine's Tailscale address only: not the LAN, not localhost.
       const net = values.tailscale ? (await import('./adapters/tailscale.ts')).readTailnet() : undefined;
-      const server = createServer({ root, token, code, start: starter(root, code), begin: beginner(root, code), dist: join(code, 'ui/dist/browser'), hosts: net?.names });
+      const server = createServer({ root, token, code, start: starter(root, code), begin: beginner(root, code), dist: join(code, 'ui/dist/browser'), hosts: net?.names, machine: machineView });
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
         server.listen(port, net?.ip ?? '127.0.0.1', resolve);
@@ -254,16 +269,13 @@ async function main(): Promise<void> {
     }
     case 'doctor': {
       if (!values.probe) { // no model is asked: the image, the sign-ins and the roles
-        const rel = existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined;
-        const image = seen(readManifest(root), { release: rel?.version ?? null, layers: tagOf(localTools.added(root)) });
-        if ('why' in image) { console.log(`FAIL image     ${image.why}`); process.exitCode = 1; break; }
-        const { tools, problems } = check({ inImage: (t) => image.tools.includes(t), unauthenticated: (t) => unauthenticated(root, t, settings.auth?.[t] ?? 'login'),
-          unreadable: (t) => { const program = USAGE_COMMAND[t]?.[0]; return program && !onPath(program) ? `${program} is not on the PATH here, so its quota cannot be read and no attempt would start` : null; } }, deps.settings.roles);
-        for (const t of tools) console.log(`${t.ready ? 'ok  ' : 'FAIL'} ${t.tool.padEnd(9)} ${t.detail}`);
-        for (const problem of problems) console.log(`! ${problem}`);
-        for (const k of readQuota(root).tools) if (k.signIn) console.log(`! ${signInWarning(k.tool, k.signIn, k.at)}`); // what the last reading said: doctor reads no network
-        if (!problems.length) console.log('Nothing asked of any model. "factory doctor --probe" asks each one a question (it spends quota).');
-        if (problems.some((p) => p.includes('no tool is ready') || p.includes('outside the builder'))) process.exitCode = 1;
+        const h = machineHealth();
+        if (h.image) { console.log(`FAIL image     ${h.image}`); process.exitCode = 1; break; }
+        for (const t of h.tools) console.log(`${t.ready ? 'ok  ' : 'FAIL'} ${t.tool.padEnd(9)} ${t.detail}`);
+        for (const problem of h.problems) console.log(`! ${problem}`);
+        for (const warning of h.warnings) console.log(`! ${warning}`); // what the last reading said: doctor reads no network
+        if (!h.problems.length) console.log('Nothing asked of any model. "factory doctor --probe" asks each one a question (it spends quota).');
+        if (h.blocked) process.exitCode = 1;
         break;
       }
       const { probes, problems } = await doctor({ ...deps, say: () => {} }, deps.settings.roles); // the verdict is the output, not each attempt

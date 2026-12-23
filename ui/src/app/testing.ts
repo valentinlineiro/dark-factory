@@ -16,7 +16,7 @@ export const sheet = (over: Partial<Sheet> = {}): Sheet => ({
 
 export interface Server {
   rows: Row[]; sheets: Record<string, Sheet>; posted: { url: string; body: any }[];
-  quota?: unknown; down?: boolean; status?: number; reply?: { status: number; body: unknown }; hold?: Promise<void>;
+  quota?: unknown; machine?: unknown; down?: boolean; status?: number; reply?: { status: number; body: unknown }; hold?: Promise<void>;
 }
 
 export function serve(sheets: Sheet[]): Server {
@@ -33,6 +33,7 @@ export function serve(sheets: Sheet[]): Server {
     if (url === '/api/projects') return answer(200, ['meridian', 'piano-coach']);
     if (url === '/api/runs') return answer(200, server.rows);
     if (url === '/api/quota') return answer(200, server.quota ?? { reserve: 20, tools: [] });
+    if (url === '/api/machine') return server.machine ? answer(200, server.machine) : answer(404, {});
     if (url === '/api/record') return answer(200, { star: { approved: 17, clean: 2, wrong: 1, awaitingVerdict: 3, unjudged: 4 }, bands: [{ band: '80-89', yes: 2, no: 0, rolledBack: 1, unknown: 3 }],
       runs: [{ id: 'r1', project: 'piano-coach', phase: 'shipped', touches: 4, afterApproval: null, activeMin: 31 }] });
     if (url.includes('/shots/')) return new Response(new Blob(['png']), { status: 200 });
