@@ -18,8 +18,8 @@
 
     @switch (s.need) {
       @case ('approval') {
-        <section><h2>Done means</h2><pre class="prose">{{ s.done ?? 'No done.md was written.' }}</pre></section>
-        <section><h2>Sketch</h2><pre>{{ s.sketch ?? 'No sketch was written.' }}</pre></section>
+        <section><h2>Done means</h2><div class="prose"><app-markdown [text]="s.done ?? 'No done.md was written.'" /></div></section>
+        <section><h2>Sketch</h2><div class="prose"><app-markdown [text]="s.sketch ?? 'No sketch was written.'" /></div></section>
       }
       @case ('answer') {
         <section><h2>Question</h2><pre class="prose">{{ s.question }}</pre></section>

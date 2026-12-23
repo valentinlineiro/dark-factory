@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, input, linkedSignal, output, signa
 import type { Sheet } from '../../../src/application/sheet-types';
 import { Api } from './api';
 import { Confirm } from './confirm';
+import { MarkdownView } from './markdown-view';
 import { Shots } from './shots';
 import { STATUS, STOPS, attackSummary, heading, tally } from './words';
 
@@ -10,7 +11,7 @@ type Asking = { action: 'ship' | 'rollback' | 'resume' | 'stop'; yes: string; wh
 
 @Component({
   selector: 'app-sheet',
-  imports: [Confirm, Shots],
+  imports: [Confirm, MarkdownView, Shots],
   templateUrl: './sheet-view.html',
 })
 export class SheetView {

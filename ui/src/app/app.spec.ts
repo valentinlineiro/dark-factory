@@ -222,6 +222,18 @@ describe('the sheets', () => {
     expect(text()).toContain(markup);
   });
 
+  it('shouldShowDoneAndTheSketchAsADocumentWhenTheyAreMarkdown', async () => {
+    serve([sheet({ need: 'approval', done: '# Done: it\n\n1. first `x`, then\n2. second\n\n- a **bold** one', sketch: 'Nothing new.\n\n    Qué repasar\n    Antes: 3' })]);
+    await open();
+    const done = el().querySelector('section div.prose')!;
+    expect(done.querySelectorAll('ol li')).toHaveLength(2);
+    expect(done.querySelector('ol li code')!.textContent).toBe('x');
+    expect(done.querySelector('ul li strong')!.textContent).toBe('bold');
+    expect(done.textContent).not.toContain('# Done');
+    expect(done.querySelector('ol li')!.textContent).toBe('first x, then');
+    expect(el().querySelector('pre.md-code')!.textContent).toBe('Qué repasar\nAntes: 3');
+  });
+
   it('shouldNotSayAllPassWhenACriterionFailsOrIsUnjudged', async () => {
     serve([sheet({ criteria: [
       { id: 1, kind: 'test', text: 'a', status: 'pass', evidence: null },
