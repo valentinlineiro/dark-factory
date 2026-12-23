@@ -44,6 +44,8 @@ start from `settings/tools.keys.json`: copy it to `<home>/settings/tools.json`. 
 
 ## Quick start
 
+A release ships `src/` already compiled to JavaScript (`scripts/compile.ts`), so `factory home` answers in ~40 ms instead of ~110; a checkout runs the TypeScript as it is.
+
 You need Node 24, Docker, git, and an API key from Anthropic and from one more provider (see "API keys" above).
 
     src/cli.ts init                 # checks the machine, makes ~/.dark-factory with starter settings, builds the image
