@@ -11,6 +11,8 @@ export interface LayerDeps {
   build: (base: string, names: string[], tag: string) => void;
   /** Pulls the release image and tags it dark-factory:latest (the plain release). */
   pull: (ref: string) => void;
+  /** Says what the image holds now (records/image.json). */
+  record: () => void;
   say: (message: string) => void;
 }
 export interface ToolDeps extends LayerDeps {
@@ -27,6 +29,11 @@ export const tagOf = (added: Added[]): string =>
 
 /** Makes dark-factory:latest the release image plus exactly the tools in <home>/tools; does nothing when it already is. */
 export function layer(deps: LayerDeps, base: string): void {
+  relayer(deps, base);
+  deps.record(); // the image is final here, changed or not
+}
+
+function relayer(deps: LayerDeps, base: string): void {
   const added = deps.added(), want = tagOf(added);
   if (want === deps.labelled()) return;
   if (!added.length) { deps.say('No added tools: back to the plain release image…'); deps.pull(base); return; }

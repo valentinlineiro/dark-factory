@@ -51,6 +51,13 @@ export function imageHas(program: string): boolean {
   catch { return false; }
 }
 
+/** Which of these programs the agent image has: one container for all of them. */
+export function imageTools(programs: string[]): string[] {
+  needImage();
+  const out = execFileSync('docker', ['run', '--rm', '--entrypoint', 'sh', IMAGE, '-c', 'for p in "$@"; do command -v "$p" >/dev/null && echo "$p"; done', 'sh', ...programs], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return out.split('\n').filter(Boolean);
+}
+
 /** Runs a command in the agent image on the user's own terminal, with `home` as the tool's home. Only for signing in: the network is Docker's default. */
 export function runInteractive(home: string, argv: string[]): number {
   needImage();

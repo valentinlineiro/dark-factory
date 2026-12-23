@@ -88,7 +88,7 @@ The page (`factory ui`) shows, in its header, the week with least left of each t
 title says when it was read. It shows the last reading kept in `records/quota/<tool>.json` (written by `factory quota`, by each
 attempt's reading and by the forecast at approve) and never starts a reading itself.
 
-Which tool and model each role uses, and the limits: `settings/tools.json`. Run `doctor` after editing it or signing in: it asks no model, so it is free and gives the same answer every time
+Which tool and model each role uses, and the limits: `settings/tools.json`. Run `doctor` after editing it or signing in: it asks no model, so it is free and gives the same answer every time (it starts no container either: what the image holds is read from `records/image.json`, which `init` and `tool add|remove` write, and `doctor` says to run `init` when the release or the added tools changed since)
 (exit 1 when a role has no ready tool, or no tool outside the builder's vendor can attack it). Run `doctor --probe` after an
 agent CLI updates and before leaving a run unattended: free and preview models are withdrawn or run out of quota without notice.
 It names each one that fails, in a few words, and warns when a role is down to one working tool (exit 1 when a role has none).

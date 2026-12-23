@@ -16,7 +16,7 @@ function world(tools: Added[] = [], label = '') {
     drop: (n) => { const had = state.tools.some((t) => t.name === n); state.tools = state.tools.filter((t) => t.name !== n); return had; },
     added: () => state.tools, labelled: () => state.label,
     build: (base, names, tag) => { log.push(`build ${base} ${names.join(',')}`); state.label = tag; },
-    pull: (ref) => { log.push(`pull ${ref}`); state.label = ''; }, say: (m) => log.push(`say ${m}`),
+    pull: (ref) => { log.push(`pull ${ref}`); state.label = ''; }, record: () => { log.push('record'); }, say: (m) => log.push(`say ${m}`),
   };
   return { deps, log, state };
 }
@@ -27,10 +27,10 @@ test('shouldLayerTheAddedToolOnTheReleaseImageByDigestWhenTheImageDoesNotHaveItY
   assert.deepEqual(w.log.filter((l) => l.startsWith('build')), [`build ${BASE} agy`]);
 });
 
-test('shouldDoNothingWhenTheImageAlreadyCarriesExactlyTheseBinaries', () => {
+test('shouldBuildNothingButStillRecordWhenTheImageAlreadyCarriesExactlyTheseBinaries', () => {
   const w = world([{ name: 'agy', digest: 'd1' }], tagOf([{ name: 'agy', digest: 'd1' }]));
   layer(w.deps, BASE);
-  assert.deepEqual(w.log, []);
+  assert.deepEqual(w.log, ['record']);
 });
 
 test('shouldLayerAgainWhenTheBinaryChanged', () => {
@@ -42,7 +42,7 @@ test('shouldLayerAgainWhenTheBinaryChanged', () => {
 test('shouldGoBackToThePlainReleaseWhenNothingIsAddedAnymoreButTheImageHasALayer', () => {
   const w = world([], 'abc123');
   layer(w.deps, BASE);
-  assert.deepEqual(w.log.filter((l) => !l.startsWith('say')), [`pull ${BASE}`]);
+  assert.deepEqual(w.log.filter((l) => !l.startsWith('say')), [`pull ${BASE}`, 'record']);
   layer(w.deps, BASE);
   assert.equal(w.log.filter((l) => l.startsWith('pull')).length, 1);
 });
@@ -50,7 +50,7 @@ test('shouldGoBackToThePlainReleaseWhenNothingIsAddedAnymoreButTheImageHasALayer
 test('shouldStoreThenLayerThenTellWhatIsNextWhenAddingAnExecutable', () => {
   const w = world();
   addTool(w.deps, BASE, 'agy', '/x/agy.elf');
-  assert.deepEqual(w.log.map((l) => l.split(' ')[0]), ['store', 'say', 'build', 'say']);
+  assert.deepEqual(w.log.map((l) => l.split(' ')[0]), ['store', 'say', 'build', 'record', 'say']); // recorded once the image is final, before it says what is next
   assert.match(w.log.at(-1)!, /factory login agy/);
 });
 
