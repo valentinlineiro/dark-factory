@@ -25,3 +25,9 @@ export interface RecordView {
   bands: { band: string; yes: number; no: number; rolledBack: number; unknown: number }[];
   runs: { id: string; project: string; phase: string; touches: number; afterApproval: number | null; activeMin: number }[];
 }
+
+/** The last quota reading of each tool, as the page shows it. `reserve`: percent of the week kept for the user; null before any reading. */
+export interface QuotaView {
+  reserve: number | null;
+  tools: { tool: string; at: string; windows: { scope: string; window: string; left: number | null; resets: string | null }[] }[];
+}

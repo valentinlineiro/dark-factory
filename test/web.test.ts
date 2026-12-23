@@ -8,6 +8,7 @@ import type { Escalation } from '../src/domain/run.ts';
 import { request, type Server } from 'node:http';
 import { dirname, join } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { saveQuota } from '../src/adapters/quota-snapshot.ts';
 import { createServer, type Start } from '../src/web/server.ts';
 import { starter } from '../src/web/start.ts';
 import { fakeRun, root, write } from './support/runs.ts';
@@ -327,4 +328,13 @@ test('shouldServeTheRecordWithAllBandsAndEachRunsTouches', async () => {
   assert.deepEqual(body.bands.map((b: { band: string }) => b.band), ['0-49', '50-79', '80-89', '90-100', 'none']);
   assert.deepEqual(body.runs.map((r: { id: string; project: string }) => [r.id, r.project]), [['r1', 'piano-coach']]);
   assert.equal((await s.get('/api/record', null)).status, 401);
+});
+
+test('shouldServeTheLastQuotaReadingsOnlyWithTheKey', async () => {
+  const s = await serve();
+  assert.deepEqual(await (await s.get('/api/quota')).json(), { reserve: null, tools: [] });
+  saveQuota(s.base, 'claude', [{ scope: 'all models', window: 'weekly', left: 71, resets: 'Dec 26' }], 20);
+  const body = await (await s.get('/api/quota')).json();
+  assert.deepEqual([body.reserve, body.tools[0].tool, body.tools[0].windows[0].left], [20, 'claude', 71]);
+  assert.equal((await s.get('/api/quota', null)).status, 401);
 });

@@ -6,6 +6,11 @@
     <span>Clean ships: {{ s.clean }} of {{ s.approved }}</span>
     @if (s.unjudged) { <span>{{ s.unjudged }} shipped without a verdict</span> }
   }
+  @for (q of quotas(); track q.tool) {
+    <span [attr.title]="'Last read ' + (q.at | date: 'd MMM, HH:mm') + (q.resets ? ', the limit resets ' + q.resets : '')">
+      {{ q.tool }}: {{ q.left }}% of the week{{ q.low ? ' (below your reserve)' : '' }}{{ q.age ? ', ' + q.age : '' }}
+    </span>
+  }
 </header>
 
 @if (state() === 'unauthorized') {

@@ -84,6 +84,9 @@ The quota is kept for you: `limits.quotaReserve` (default 20) is the percent of 
 (`agentRuns` attempts × the measured cost of an attempt, or an assumed 2% until some are measured) and still leaves the reserve.
 A tool with nothing to read (OpenCode's free model) never blocks. Before each `claude` or `agy` attempt the same reading is taken:
 below the reserve, with the five-hour window empty, or unreadable, the attempt does not start and the role moves to its next tool.
+The page (`factory ui`) shows, in its header, the week with least left of each tool, marked when it is below the reserve; the
+title says when it was read. It shows the last reading kept in `records/quota/<tool>.json` (written by `factory quota`, by each
+attempt's reading and by the forecast at approve) and never starts a reading itself.
 
 Which tool and model each role uses, and the limits: `settings/tools.json`. Run `doctor` after editing it or signing in: it asks no model, so it is free and gives the same answer every time
 (exit 1 when a role has no ready tool, or no tool outside the builder's vendor can attack it). Run `doctor --probe` after an
