@@ -12,6 +12,17 @@ export interface Window {
   resets: string | null;
 }
 
+/** When a sign-in stops working: the tool says "Warning: this sign-in ends between 2026-12-26 and 2026-12-29" once it is near (dates, not instants). */
+export interface SignInEnd { from: string; to: string }
+export function parseSignInEnd(text: string): SignInEnd | null {
+  const found = /this sign-in ends between (\d{4}-\d{2}-\d{2}) and (\d{4}-\d{2}-\d{2})/.exec(text);
+  return found ? { from: found[1]!, to: found[2]! } : null;
+}
+
+/** What to tell the person; `at` is when the tool said it, so a warning kept from before a new sign-in can be told apart. */
+export const signInWarning = (tool: string, end: SignInEnd, at?: string): string =>
+  `${tool}: the sign-in ends between ${end.from} and ${end.to}${at ? ` (said ${at.slice(0, 10)})` : ''}: run ${tool} auth login before then`;
+
 /** `claude -p /usage`: "Current session: 7% used · … · resets Dec 22, 6:50pm (Europe/Madrid)" and the same for the week. */
 export function parseClaudeUsage(text: string): Window[] {
   const found = [...text.matchAll(/^Current (session|week)(?: \(([^)]*)\))?: (\d+)% used\b.*?(?:resets (.+?))?\s*$/gm)];

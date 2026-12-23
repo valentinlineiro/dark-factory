@@ -34,7 +34,7 @@ import { costLines, lines, parseUsage, quota } from './application/quota.ts';
 import { metered } from './application/meter.ts';
 import { fits } from './application/forecast.ts';
 import { RESERVE, type Reading } from './domain/forecast.ts';
-import type { Window } from './domain/quota.ts';
+import { parseSignInEnd, signInWarning, type Window } from './domain/quota.ts';
 import { costs } from './domain/usage.ts';
 import { appendUsage, readUsage } from './adapters/usage.ts';
 import { readQuota, saveQuota } from './adapters/quota-snapshot.ts';
@@ -143,7 +143,7 @@ async function main(): Promise<void> {
       const text = await hostText(t as ToolName);
       if (text === null) return null;
       const windows = parseUsage(t as ToolName, text);
-      try { saveQuota(root, t, windows, settings.limits.quotaReserve ?? RESERVE); } catch { /* the page's copy never stops an attempt */ }
+      try { saveQuota(root, t, windows, settings.limits.quotaReserve ?? RESERVE, new Date(), parseSignInEnd(text)); } catch { /* the page's copy never stops an attempt */ }
       return windows;
     } catch { return null; }
   };
@@ -245,6 +245,7 @@ async function main(): Promise<void> {
           unreadable: (t) => { const program = USAGE_COMMAND[t]?.[0]; return program && !onPath(program) ? `${program} is not on the PATH here, so its quota cannot be read and no attempt would start` : null; } }, deps.settings.roles);
         for (const t of tools) console.log(`${t.ready ? 'ok  ' : 'FAIL'} ${t.tool.padEnd(9)} ${t.detail}`);
         for (const problem of problems) console.log(`! ${problem}`);
+        for (const k of readQuota(root).tools) if (k.signIn) console.log(`! ${signInWarning(k.tool, k.signIn, k.at)}`); // what the last reading said: doctor reads no network
         if (!problems.length) console.log('Nothing asked of any model. "factory doctor --probe" asks each one a question (it spends quota).');
         if (problems.some((p) => p.includes('no tool is ready') || p.includes('outside the builder'))) process.exitCode = 1;
         break;
@@ -260,7 +261,7 @@ async function main(): Promise<void> {
     case 'quota': {
       const tools = [...new Set(Object.values(deps.settings.roles).flatMap((picks) => picks.map((p) => p.tool)))];
       const readings = await quota({ unready: () => null, read: hostText }, tools); // readable whether or not the factory has its own login
-      for (const r of readings) if (r.windows.length) saveQuota(root, r.tool, r.windows, settings.limits.quotaReserve ?? RESERVE);
+      for (const r of readings) if (r.windows.length) saveQuota(root, r.tool, r.windows, settings.limits.quotaReserve ?? RESERVE, new Date(), r.signIn);
       for (const line of lines(readings)) console.log(line);
       const spent = costLines(costs(readUsage(root)));
       if (spent.length) { console.log('\nSpent per attempt, measured:'); for (const line of spent) console.log(line); }

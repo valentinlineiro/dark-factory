@@ -29,5 +29,5 @@ export interface RecordView {
 /** The last quota reading of each tool, as the page shows it. `reserve`: percent of the week kept for the user; null before any reading. */
 export interface QuotaView {
   reserve: number | null;
-  tools: { tool: string; at: string; windows: { scope: string; window: string; left: number | null; resets: string | null }[] }[];
+  tools: { tool: string; at: string; windows: { scope: string; window: string; left: number | null; resets: string | null }[]; signIn?: { from: string; to: string } }[];
 }

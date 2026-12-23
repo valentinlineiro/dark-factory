@@ -82,6 +82,7 @@ Every `claude` and `agy` attempt is measured: the same reading before it (the la
 `records/usage.jsonl`, and `factory quota` shows the mean percent an attempt costs per tool, role and limit. The mean is of the
 sum, since the readings are whole percents; it runs high while you use the same account yourself, which is the safe side.
 The quota is kept for you: `limits.quotaReserve` (default 20) is the percent of the week the factory leaves alone.
+When claude says its sign-in is about to end ("this sign-in ends between 2026-12-26 and 2026-12-29", which it prints on stderr only in the last days), `factory quota` and `factory doctor` repeat it with the command that renews it; `doctor` repeats what the last reading said.
 `factory approve` stops, and says when the limit resets, if some role has no tool whose weekly quota covers the run's worst case
 (`agentRuns` attempts × the measured cost of an attempt, or an assumed 2% until some are measured) and still leaves the reserve.
 A tool with nothing to read (OpenCode's free model) never blocks. Before each `claude` or `agy` attempt the same reading is taken:
