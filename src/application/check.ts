@@ -11,6 +11,8 @@ export interface CheckDeps {
   inImage: (tool: ToolName) => boolean;
   /** Why the tool cannot authenticate (what to run), or null when it can: a login in logins/<tool>, or the key's variable. */
   unauthenticated: (tool: ToolName) => string | null;
+  /** Why the quota of the tool cannot be read here (its usage command is not on the PATH), or null; a tool with no quota to read is always readable. */
+  unreadable: (tool: ToolName) => string | null;
 }
 export interface ToolStatus { tool: ToolName; ready: boolean; detail: string }
 export interface Checked { tools: ToolStatus[]; problems: string[] }
@@ -20,7 +22,9 @@ export function check(deps: CheckDeps, roles: Record<Role, Pick[]>): Checked {
   const tools = names.map((tool): ToolStatus => {
     if (!deps.inImage(tool)) return { tool, ready: false, detail: 'not in the agent image' };
     const why = deps.unauthenticated(tool);
-    return why ? { tool, ready: false, detail: why } : { tool, ready: true, detail: 'in the image, can authenticate' };
+    if (why) return { tool, ready: false, detail: why };
+    const blind = deps.unreadable(tool); // an attempt does not start when the quota cannot be read
+    return blind ? { tool, ready: false, detail: blind } : { tool, ready: true, detail: 'in the image, can authenticate' };
   });
   const ready = (pick: Pick) => tools.find((t) => t.tool === pick.tool)!.ready;
   const problems = ROLES.flatMap((role) => {

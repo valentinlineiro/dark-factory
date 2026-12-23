@@ -39,7 +39,7 @@ import type { Window } from './domain/quota.ts';
 import { costs } from './domain/usage.ts';
 import { appendUsage, readUsage } from './adapters/usage.ts';
 import { readQuota, saveQuota } from './adapters/quota-snapshot.ts';
-import { onHost } from './adapters/host-usage.ts';
+import { onHost, onPath } from './adapters/host-usage.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const RECENT_MS = 5 * 60_000;
@@ -231,7 +231,8 @@ async function main(): Promise<void> {
     }
     case 'doctor': {
       if (!values.probe) { // no model is asked: the image, the sign-ins and the roles
-        const { tools, problems } = check({ inImage: imageHas, unauthenticated: (t) => unauthenticated(root, t, settings.auth?.[t] ?? 'login') }, deps.settings.roles);
+        const { tools, problems } = check({ inImage: imageHas, unauthenticated: (t) => unauthenticated(root, t, settings.auth?.[t] ?? 'login'),
+          unreadable: (t) => { const program = USAGE_COMMAND[t]?.[0]; return program && !onPath(program) ? `${program} is not on the PATH here, so its quota cannot be read and no attempt would start` : null; } }, deps.settings.roles);
         for (const t of tools) console.log(`${t.ready ? 'ok  ' : 'FAIL'} ${t.tool.padEnd(9)} ${t.detail}`);
         for (const problem of problems) console.log(`! ${problem}`);
         if (!problems.length) console.log('Nothing asked of any model. "factory doctor --probe" asks each one a question (it spends quota).');
