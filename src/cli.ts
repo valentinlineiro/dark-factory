@@ -99,7 +99,7 @@ async function main(): Promise<void> {
       },
       imageVersion: () => { try { return sh('docker', ['image', 'inspect', '-f', '{{index .Config.Labels "df.release"}}', 'dark-factory:latest']).trim() || undefined; } catch { return undefined; } },
       pull: (ref) => { execFileSync('docker', ['pull', ref], { stdio: 'inherit' }); execFileSync('docker', ['tag', ref, 'dark-factory:latest']); },
-      layers: { added: () => localTools.added(to), labelled: localTools.labelled, build: (base, names, tag) => localTools.build(to, base, names, tag), record: recordImage(to, existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined) },
+      layers: { added: () => localTools.added(to), labelled: localTools.labelled, build: (base, names, tag) => localTools.build(to, base, names, tag), record: recordImage(root, existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined) }, // where doctor reads it: root, not `to`
       say: (m) => console.log(m),
     }, { code, home: to, login: values.login, rebuild: values.rebuild,
       release: existsSync(join(code, 'release.json')) ? JSON.parse(readFileSync(join(code, 'release.json'), 'utf8')) : undefined });

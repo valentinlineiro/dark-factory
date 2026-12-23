@@ -54,7 +54,7 @@ export function imageHas(program: string): boolean {
 /** Which of these programs the agent image has: one container for all of them. */
 export function imageTools(programs: string[]): string[] {
   needImage();
-  const out = execFileSync('docker', ['run', '--rm', '--entrypoint', 'sh', IMAGE, '-c', 'for p in "$@"; do command -v "$p" >/dev/null && echo "$p"; done', 'sh', ...programs], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const out = execFileSync('docker', ['run', '--rm', '--network', 'none', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--entrypoint', 'sh', IMAGE, '-c', 'for p in "$@"; do command -v "$p" >/dev/null && echo "$p"; done', 'sh', ...programs], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return out.split('\n').filter(Boolean);
 }
 
