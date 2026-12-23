@@ -35,6 +35,7 @@ Rules:
 - Test behaviour a user can see, not implementation. A builder must not be able to pass with a fake.
 - The repository's own tests and build are checked anyway.
 - Never invent data the project forbids inventing; follow the repository's own rules.
+- Read /src/PRODUCT.md and /src/DESIGN.md if they exist. Every criterion must serve the product's north star and respect its ethical stance and principles; when the goal conflicts with them, ask instead of defining it.
 - If a criterion cannot be made a test or a judged check with a stated fail condition, or the goal is
   ambiguous in a way that changes what gets built, ask instead of writing something vague.
 
