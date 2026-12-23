@@ -79,6 +79,18 @@ so every upgrade, layers it again. Then `factory login agy`, and put `agy` back 
 (the checkout's `settings/tools.json` has the entries). `factory tool remove agy` goes back to the plain release image.
 You are trusting that binary with the login a run holds, as with any CLI in the image.
 
+### Help and tab completion
+
+`factory` alone lists every command; `factory help <command>` (or `factory <command> --help`) shows one with its options.
+A mistyped command gets a suggestion and exit code 2; a wrong argument shows that command's usage. `NO_COLOR` turns bold off.
+
+Tab completion for bash (commands, options, run ids, `yes|no`, tool names):
+
+    mkdir -p ~/.local/share/bash-completion/completions
+    factory completion bash > ~/.local/share/bash-completion/completions/factory
+
+Open a new shell. The commands, options and their help live in `src/application/help.ts`: a test fails if an option exists without help.
+
 ## Setup
 
     scripts/build-image.sh          # again after an agent CLI updates
