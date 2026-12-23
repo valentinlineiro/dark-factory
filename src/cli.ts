@@ -37,6 +37,7 @@ import { fits } from './application/forecast.ts';
 import { RESERVE, type Reading } from './domain/forecast.ts';
 import { costs } from './domain/usage.ts';
 import { appendUsage, readUsage } from './adapters/usage.ts';
+import { saveQuota } from './adapters/quota-snapshot.ts';
 import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
 
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -142,13 +143,21 @@ async function main(): Promise<void> {
   };
   /** With the attempt's own home, so there is still one copy of the login while it runs. */
   const usageWindows = async (tool: string, req: ContainerRequest) => {
-    try { const text = await usageIn(tool as ToolName, req.mounts.filter((m) => m.path === '/home/agent'), req.secretEnv); return text === null ? null : parseUsage(tool as ToolName, text); } catch { return null; }
+    try {
+      const text = await usageIn(tool as ToolName, req.mounts.filter((m) => m.path === '/home/agent'), req.secretEnv);
+      if (text === null) return null;
+      const windows = parseUsage(tool as ToolName, text);
+      try { saveQuota(root, tool, windows, settings.limits.quotaReserve ?? RESERVE); } catch { /* the page's copy never stops an attempt */ }
+      return windows;
+    } catch { return null; }
   };
   /** A tool's limits for the forecast: 'free' when it has none to read, null when it cannot be read (including not signed in). */
   const readingOf = async (t: string): Promise<Reading> => {
     if (!USAGE_COMMAND[t as ToolName]) return 'free';
     if (unauthenticated(root, t as ToolName, authOf(t as ToolName))) return null;
-    return parseUsage(t as ToolName, (await usageText(t as ToolName))!);
+    const windows = parseUsage(t as ToolName, (await usageText(t as ToolName))!);
+    try { saveQuota(root, t, windows, settings.limits.quotaReserve ?? RESERVE); } catch { /* the page's copy never stops an approval */ }
+    return windows;
   };
   const deps: Deps = {
     root, run: metered(rawRun, { network: AGENT_NETWORK, reserve: settings.limits.quotaReserve ?? RESERVE, read: usageWindows, record: (line) => appendUsage(root, line) }), remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
@@ -251,6 +260,7 @@ async function main(): Promise<void> {
     case 'quota': {
       const tools = [...new Set(Object.values(deps.settings.roles).flatMap((picks) => picks.map((p) => p.tool)))];
       const readings = await quota({ unready: (t) => unauthenticated(root, t, authOf(t)), read: usageText }, tools);
+      for (const r of readings) if (r.windows.length) saveQuota(root, r.tool, r.windows, settings.limits.quotaReserve ?? RESERVE);
       for (const line of lines(readings)) console.log(line);
       const spent = costLines(costs(readUsage(root)));
       if (spent.length) { console.log('\nSpent per attempt, measured:'); for (const line of spent) console.log(line); }

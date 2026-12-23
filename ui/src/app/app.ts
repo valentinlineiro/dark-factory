@@ -1,7 +1,7 @@
 // The page: what waits for you at the left, one sheet at the right.
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import type { RecordView, Row, Sheet } from '../../../src/application/sheet-types';
+import type { QuotaView, RecordView, Row, Sheet } from '../../../src/application/sheet-types';
 import { Api, Unauthorized } from './api';
 import { SheetView } from './sheet-view';
 import { SHORT } from './words';
@@ -32,6 +32,16 @@ export class App {
   started = signal(false);
   record = signal<RecordView | null>(null);
   showRecord = signal(false);
+  quota = signal<QuotaView>({ reserve: null, tools: [] });
+
+  /** Per tool, the week with least left: what runs out first. Tools whose limits are all off or unread show nothing. */
+  quotas = computed(() => this.quota().tools.flatMap((t) => {
+    const weeks = t.windows.filter((w) => w.window === 'weekly' && w.left !== null);
+    if (!weeks.length) return [];
+    const w = weeks.reduce((a, b) => (b.left! < a.left! ? b : a));
+    const reserve = this.quota().reserve;
+    return [{ tool: t.tool, left: w.left!, scope: w.scope, resets: w.resets, at: t.at, low: reserve !== null && w.left! < reserve }];
+  }));
 
   selectedRow = computed(() => this.rows().find((r) => r.id === this.selected()));
   waiting = computed(() => this.rows().filter((r) => r.need && !r.aside));
@@ -103,6 +113,7 @@ export class App {
       this.state.set('ok');
       // The header's tally. A record that cannot be read leaves the last one: it is not the factory being gone.
       try { this.record.set(await this.api.record()); } catch { /* keep the last */ }
+      try { this.quota.set(await this.api.quota()); } catch { /* keep the last */ }
     } catch (error) {
       this.state.set(error instanceof Unauthorized ? 'unauthorized' : 'unreachable');
     }

@@ -56,6 +56,21 @@ describe('the list', () => {
     expect(text()).toContain('4 shipped without a verdict');
   });
 
+  it('shouldShowWhatIsLeftOfTheWeekPerToolAndWarnBelowTheReserve', async () => {
+    const at = '2026-12-23T08:00:00Z';
+    const server = serve([sheet()]);
+    server.quota = { reserve: 20, tools: [
+      { tool: 'claude', at, windows: [{ scope: 'all models', window: 'five-hour', left: 10, resets: null }, { scope: 'all models', window: 'weekly', left: 71, resets: 'Dec 26' }] },
+      { tool: 'agy', at, windows: [{ scope: 'Gemini Models', window: 'weekly', left: 0, resets: null }, { scope: 'Claude and GPT models', window: 'weekly', left: 100, resets: null }] },
+      { tool: 'opencode', at, windows: [] },
+    ] };
+    await open();
+    expect(text()).toContain('claude: 71% of the week');
+    expect(text()).not.toContain('claude: 71% of the week (below');
+    expect(text()).toContain('agy: 0% of the week (below your reserve)'); // the scarcest limit, not the first
+    expect(text()).not.toContain('opencode');
+  });
+
   it('shouldShowTheRecordWithUnknownKeptApartFromYesWhenRecordIsOpened', async () => {
     serve([sheet()]);
     await open();
