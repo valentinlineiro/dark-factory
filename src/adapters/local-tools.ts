@@ -1,7 +1,7 @@
 // The files behind `factory tool add`: binaries in <home>/tools, and the image layered on them.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Added } from '../application/local-tools.ts';
 
@@ -13,9 +13,23 @@ function sha256(file: string): string {
   return hash.digest('hex');
 }
 
+/** Hashing a 370 MB binary takes a second, and `doctor` asks on every run: a file whose size and mtime are as last time keeps its digest. */
+const seenFile = (home: string) => join(home, 'records/tool-digests.json');
+const lastSeen = (home: string): Record<string, { size: number; mtimeMs: number; digest: string }> => {
+  try { return JSON.parse(readFileSync(seenFile(home), 'utf8')); } catch { return {}; }
+};
+
 export function added(home: string): Added[] {
   if (!existsSync(dir(home))) return [];
-  return readdirSync(dir(home)).sort().map((name) => ({ name, digest: sha256(join(dir(home), name)) }));
+  const before = lastSeen(home), now: typeof before = {};
+  const tools = readdirSync(dir(home)).sort().map((name) => {
+    const file = join(dir(home), name), { size, mtimeMs } = statSync(file), known = before[name];
+    const digest = known && known.size === size && known.mtimeMs === mtimeMs ? known.digest : sha256(file);
+    now[name] = { size, mtimeMs, digest };
+    return { name, digest };
+  });
+  try { mkdirSync(join(home, 'records'), { recursive: true }); writeFileSync(seenFile(home), JSON.stringify(now)); } catch { /* read-only home: hash again next time */ }
+  return tools;
 }
 
 /** An x86-64 Linux executable: the ELF magic, 64-bit class, machine 0x3e. The image is x86-64, so another build would only fail inside a run. */
