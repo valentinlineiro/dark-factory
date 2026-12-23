@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseAgyUsage, parseClaudeUsage } from '../src/domain/quota.ts';
+import { parseAgyUsage, parseClaudeUsage, parseSignInEnd } from '../src/domain/quota.ts';
 import { lines, quota, type QuotaDeps } from '../src/application/quota.ts';
 
 // What the tools printed (claude 2.1.355, agy 1.6.1).
@@ -57,4 +57,20 @@ test('shouldPrintOneLinePerLimitWithWhatIsLeftAndWhenItResets', async () => {
   assert.match(out[0]!, /^claude\s+all models\s+five-hour\s+93% left {2}resets Dec 22, 6:50pm/);
   assert.match(out[2]!, /^agy\s+Gemini Models\s+weekly\s+0% left {2}resets 2026-12-23/);
   assert.match(out[3]!, /five-hour\s+off$/);
+});
+
+const NEAR = 'Warning: this sign-in ends between 2026-12-26 and 2026-12-29 (in 3 days at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs.\n';
+
+test('shouldReadWhenTheSignInEndsAndStillReadTheLimitsBelowTheWarning', () => {
+  assert.deepEqual(parseSignInEnd(NEAR + CLAUDE), { from: '2026-12-26', to: '2026-12-29' });
+  assert.equal(parseSignInEnd(CLAUDE), null);
+  assert.equal(parseClaudeUsage(NEAR + CLAUDE).length, 2);
+});
+
+test('shouldPutTheSignInWarningUnderTheToolThatGaveItInFactoryQuota', async () => {
+  const readings = await quota({ unready: () => null, read: async (t) => (t === 'claude' ? NEAR + CLAUDE : AGY) }, ['claude', 'agy']);
+  const out = lines(readings);
+  assert.equal(out.filter((l) => l.startsWith('!')).length, 1);
+  assert.match(out.find((l) => l.startsWith('!'))!, /^! claude: the sign-in ends between 2026-12-26 and 2026-12-29: run claude auth login before then$/);
+  assert.equal(readings.find((r) => r.tool === 'agy')!.signIn, undefined);
 });

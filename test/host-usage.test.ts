@@ -20,3 +20,9 @@ test('shouldFindAProgramOnThePathWithoutStartingIt', () => {
   assert.equal(onPath('node', ''), false);
 });
 function nodeDir() { return process.execPath.replace(/\/node$/, ''); }
+
+test('shouldKeepWhatTheToolSaysOnStderrBecauseThatIsWhereClaudeWarnsThatItsSignInIsEnding', async () => {
+  const out = await onHost([process.execPath, '-e', 'console.error("Warning: this sign-in ends between 2026-12-26 and 2026-12-29"); console.log("Current week (all models): 33% used")']);
+  assert.match(out, /sign-in ends between/);
+  assert.match(out, /Current week/);
+});

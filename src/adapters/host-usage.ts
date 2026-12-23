@@ -13,7 +13,7 @@ export function onHost(argv: string[], timeoutMs = 30_000): Promise<string> {
   const env = Object.fromEntries(KEEP.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]])));
   return new Promise((resolve, reject) => {
     execFile(argv[0]!, argv.slice(1), { env, cwd: tmpdir(), timeout: timeoutMs, maxBuffer: 1_000_000, encoding: 'utf8' }, (error, stdout, stderr) => {
-      if (!error) return resolve(stdout);
+      if (!error) return resolve(stderr + stdout); // a tool says some things on stderr (claude: when its sign-in is about to end)
       const code = (error as NodeJS.ErrnoException).code;
       const why = code === 'ENOENT' ? `${argv[0]} not found on the PATH of this process`
         : code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'its output was far longer than a usage report'

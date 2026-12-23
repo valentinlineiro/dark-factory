@@ -27,3 +27,11 @@ test('shouldSkipAReadingThatCannotBeParsedWhenServingTheLastOnes', () => {
   writeFileSync(join(root, 'records/quota/agy.json'), '{"tool":');
   assert.deepEqual(readQuota(root).tools.map((t) => t.tool), ['claude']);
 });
+
+test('shouldKeepWhenTheSignInEndsWithTheReadingAndDropItWhenTheNextReadingHasNone', () => {
+  const root = mkdtempSync(join(tmpdir(), 'df-q-'));
+  saveQuota(root, 'claude', [week(71)], 20, new Date(), { from: '2026-12-26', to: '2026-12-29' });
+  assert.deepEqual(readQuota(root).tools[0]!.signIn, { from: '2026-12-26', to: '2026-12-29' });
+  saveQuota(root, 'claude', [week(70)], 20, new Date(), null); // signed in again: the warning is gone from the tool's output
+  assert.equal(readQuota(root).tools[0]!.signIn, undefined);
+});
