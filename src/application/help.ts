@@ -24,6 +24,7 @@ export const OPTION_HELP: Record<string, { value: string; text: string }> = {
   login: { value: '', text: 'also sign in to the tools' },
   rebuild: { value: '', text: 'build the image again even if it is current' },
   probe: { value: '', text: 'ask each model for real (spends quota)' },
+  'keep-key': { value: '', text: 'keep the page\'s key in ~/.dark-factory/ui-key, so the link survives a restart (for a service)' },
   tailscale: { value: '', text: 'serve on this machine\'s Tailscale address instead of localhost, for your other devices' },
 };
 
@@ -43,7 +44,7 @@ export const COMMANDS: Command[] = [
   { name: 'untry', group: 'Runs', args: '', summary: 'stop what `try` serves' },
   { name: 'record', group: 'Look', args: '', summary: 'clean ships, confidence against what happened, touches and time per run' },
   { name: 'quota', group: 'Look', args: '', summary: 'what is left of each tool\'s limits' },
-  { name: 'ui', group: 'Look', args: '', summary: 'open the page', options: ['port', 'tailscale'] },
+  { name: 'ui', group: 'Look', args: '', summary: 'open the page', options: ['port', 'tailscale', 'keep-key'] },
   { name: 'doctor', group: 'Machine', args: '', summary: 'check the image, the sign-ins and the roles (no model is asked)', options: ['probe'] },
   { name: 'init', group: 'Machine', args: '', summary: 'check the machine and prepare the image', options: ['login', 'rebuild'] },
   { name: 'upgrade', group: 'Machine', args: '', summary: 'install the latest release, check it, switch to it' },
