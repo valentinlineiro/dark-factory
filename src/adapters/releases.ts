@@ -19,15 +19,28 @@ export function live(home: string): string | null {
   try { const name = basename(readlinkSync(join(home, 'current'))); return VERSION.test(name) ? name : null; } catch { return null; }
 }
 
-/** The latest release of `repo` (owner/name) and the sha256 it published; the public API, no credential, nothing about this machine. */
-export async function available(repo: string, get: typeof fetch = fetch): Promise<Available> {
+const GITHUB = { Accept: 'application/vnd.github+json', 'User-Agent': 'dark-factory' };
+
+/** The latest published release of `repo` (owner/name): its parsed answer and its version. The public API, no credential, nothing about this machine. */
+async function latestRelease(repo: string, get: typeof fetch) {
   if (!/^[A-Za-z0-9-]+\/(?!\.{1,2}$)[\w.-]+$/.test(repo)) throw new Error(`not a repository: ${repo}`);
-  const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'dark-factory' };
-  const answer = await get(`https://api.github.com/repos/${repo}/releases/latest`, { headers });
+  const answer = await get(`https://api.github.com/repos/${repo}/releases/latest`, { headers: GITHUB });
   if (!answer.ok) throw new Error(`GitHub answered ${answer.status} for the latest release of ${repo}`);
   const release = await answer.json() as { tag_name?: string; assets?: { name: string; browser_download_url: string }[] };
   const version = release.tag_name ?? '';
   if (!VERSION.test(version)) throw new Error(`the latest release has no usable version: ${version}`);
+  return { release, version };
+}
+
+/** Only the version of the latest release: for telling the owner an update exists. */
+export async function latestVersion(repo: string, get: typeof fetch = fetch): Promise<string> {
+  return (await latestRelease(repo, get)).version;
+}
+
+/** The latest release of `repo` and the sha256 it published. */
+export async function available(repo: string, get: typeof fetch = fetch): Promise<Available> {
+  const { release, version } = await latestRelease(repo, get);
+  const headers = GITHUB;
   const urlOf = (name: string) => {
     const url = release.assets?.find((a) => a.name === name)?.browser_download_url;
     if (!url?.startsWith(`https://github.com/${repo}/releases/download/${version}/`)) throw new Error(`${version} has no ${name} published by ${repo}`);

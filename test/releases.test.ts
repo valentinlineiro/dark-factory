@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { available, busy, dirOf, installed, link, live, prune, sha256, shadow, unpack } from '../src/adapters/releases.ts';
+import { available, busy, latestVersion, dirOf, installed, link, live, prune, sha256, shadow, unpack } from '../src/adapters/releases.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'df-rel-'));
 function tarball(version: string, says = version): Uint8Array {
@@ -74,4 +74,12 @@ test('shouldRefuseALatestReleaseWhoseVersionOrDownloadsAreNotTheRepositorys', as
 test('shouldHashWhatWasDownloadedAndSeeNoBusyRunsInAnEmptyHome', () => {
   assert.equal(sha256(new TextEncoder().encode('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   assert.deepEqual(busy(tmp()), []);
+});
+
+test('shouldGiveOnlyTheVersionOfTheLatestReleaseAndRefuseBadOnes', async () => {
+  const on = (body: unknown, ok = true) => (async () => answer(body, ok)) as unknown as typeof fetch;
+  assert.equal(await latestVersion('o/r', on(published('v0.2.0'))), 'v0.2.0');
+  await assert.rejects(latestVersion('o/r', on({ tag_name: '../x' })), /no usable version/);
+  await assert.rejects(latestVersion('o/r', on({}, false)), /GitHub answered 404/);
+  await assert.rejects(latestVersion('../x', on(published('v0.2.0'))), /not a repository/);
 });

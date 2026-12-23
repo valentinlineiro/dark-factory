@@ -96,3 +96,9 @@ div.prose { max-width: 70ch; overflow-wrap: anywhere; }
 
 pre.log { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .forecast small { color: var(--quiet); }
+
+.problem-line { color: var(--note); }
+.tools { list-style: none; padding: 0; }
+.tools li { margin: 0.25rem 0; }
+.tools .pass { color: inherit; }
+.tools .fail { color: var(--note); }

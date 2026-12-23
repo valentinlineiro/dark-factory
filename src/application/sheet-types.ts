@@ -38,3 +38,24 @@ export interface QuotaView {
 
 /** The approval's quota check as the page can show it: from the last readings, not a new one (approving reads again). */
 export interface ForecastView { fits: boolean; lines: string[]; /** The oldest reading it used, or null when there is none. */ readAt: string | null }
+
+/** What `factory doctor` says without asking any model: the same answer the terminal prints. */
+export interface HealthView {
+  /** Why the image cannot be trusted (then nothing else is checked), or null. */
+  image: string | null;
+  tools: { tool: string; ready: boolean; detail: string }[];
+  problems: string[];
+  /** What the last quota readings said about a sign-in ending. */
+  warnings: string[];
+  /** A problem that stops every run, not just a missing fallback. */
+  blocked: boolean;
+}
+
+/** This machine: which release is installed, whether a newer one exists, and whether the factory can work. */
+export interface MachineView {
+  /** null on a checkout that is not an installed release. */
+  version: string | null;
+  /** The newest published release, or null when it could not be asked (or there is no repository to ask). */
+  latest: string | null;
+  health: HealthView;
+}

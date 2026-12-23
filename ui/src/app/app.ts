@@ -1,7 +1,7 @@
 // The page: what waits for you at the left, one sheet at the right.
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import type { QuotaView, RecordView, Row, Sheet } from '../../../src/application/sheet-types';
+import type { MachineView, QuotaView, RecordView, Row, Sheet } from '../../../src/application/sheet-types';
 import { Api, Unauthorized } from './api';
 import { SheetView } from './sheet-view';
 import { SHORT } from './words';
@@ -32,6 +32,16 @@ export class App {
   started = signal(false);
   record = signal<RecordView | null>(null);
   showRecord = signal(false);
+  machine = signal<MachineView | null>(null);
+  showMachine = signal(false);
+
+  /** What on this machine needs the owner, in a word for the header; empty when nothing does. */
+  attention = computed(() => {
+    const m = this.machine();
+    if (!m) return '';
+    const h = m.health;
+    return h.image || h.blocked ? 'broken' : m.latest && m.version && m.latest !== m.version ? 'update available' : h.problems.length || h.warnings.length ? 'needs a look' : '';
+  });
   quota = signal<QuotaView>({ reserve: null, tools: [] });
 
   /** Per tool, the week with least left: what runs out first. Tools whose limits are all off or unread show nothing. */
@@ -59,7 +69,13 @@ export class App {
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 
+  toggleMachine() {
+    this.showMachine.set(!this.showMachine());
+    this.showRecord.set(false);
+  }
+
   async toggleRecord() {
+    this.showMachine.set(false);
     this.showRecord.set(!this.showRecord());
     if (this.showRecord()) try { this.record.set(await this.api.record()); } catch { this.record.set(null); }
   }
@@ -118,6 +134,7 @@ export class App {
       // The header's tally. A record that cannot be read leaves the last one: it is not the factory being gone.
       try { this.record.set(await this.api.record()); } catch { /* keep the last */ }
       try { this.quota.set(await this.api.quota()); } catch { /* keep the last */ }
+      try { this.machine.set(await this.api.machine()); } catch { /* keep the last; an older factory has no machine view */ }
     } catch (error) {
       this.state.set(error instanceof Unauthorized ? 'unauthorized' : 'unreachable');
     }

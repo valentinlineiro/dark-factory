@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { saveQuota } from '../src/adapters/quota-snapshot.ts';
 import { createServer, type Start } from '../src/web/server.ts';
+import type { MachineView } from '../src/application/sheet-types.ts';
 import { starter } from '../src/web/start.ts';
 import { fakeRun, root, write } from './support/runs.ts';
 
@@ -17,7 +18,7 @@ const TOKEN = 'secret-token';
 const servers: Server[] = [];
 after(() => servers.forEach((s) => s.close()));
 
-async function serve(built = true, hosts?: string[]) {
+async function serve(built = true, hosts?: string[], machine?: () => Promise<MachineView>) {
   const base = root();
   const dir = fakeRun(base, 'r1');
   const dist = join(base, 'dist');
@@ -27,7 +28,7 @@ async function serve(built = true, hosts?: string[]) {
   const done: (() => void)[] = [];
   const start: Start = (id, action, args, exit) => { started.push([id, action, args]); done.push(exit); };
   const begun: string[][] = [];
-  const server = createServer({ root: base, code: base, token: TOKEN, start, begin: (args) => { begun.push(args); }, dist, hosts });
+  const server = createServer({ root: base, code: base, token: TOKEN, start, begin: (args) => { begun.push(args); }, dist, hosts, machine });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -86,6 +87,14 @@ test('shouldAddTheQuotaForecastToASheetWaitingForApprovalOnly', async () => {
   assert.equal((await (await s.get('/api/runs/r1')).json()).forecast.fits, false);
   fakeRun(s.base, 'r2', { phase: 'shipped' });
   assert.equal((await (await s.get('/api/runs/r2')).json()).forecast, undefined);
+});
+
+test('shouldServeTheMachineViewOnlyWithTheKeyAndOnlyWhenOneWasGiven', async () => {
+  const view: MachineView = { version: 'v0.1.1', latest: 'v0.1.2', health: { image: null, tools: [], problems: [], warnings: [], blocked: false } };
+  const s = await serve(true, undefined, async () => view);
+  assert.deepEqual(await (await s.get('/api/machine')).json(), view);
+  assert.equal((await s.get('/api/machine', 'wrong')).status, 401);
+  assert.equal((await (await serve()).get('/api/machine')).status, 404); // no view given: not found, nothing invented
 });
 
 test('shouldSendNosniffAndAContentSecurityPolicyOnEveryResponse', async () => {

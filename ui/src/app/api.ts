@@ -1,6 +1,6 @@
 // The factory's server. The key arrives once in the link and stays in this tab only.
 import { Injectable } from '@angular/core';
-import type { QuotaView, RecordView, Row, Sheet } from '../../../src/application/sheet-types';
+import type { MachineView, QuotaView, RecordView, Row, Sheet } from '../../../src/application/sheet-types';
 
 export class Unauthorized extends Error {}
 
@@ -43,6 +43,7 @@ export class Api {
 
   quota = () => this.read<QuotaView>('/api/quota');
   record = () => this.read<RecordView>('/api/record');
+  machine = () => this.read<MachineView>('/api/machine');
   projects = () => this.read<string[]>('/api/projects');
 
   async begin(project: string, goal: string): Promise<{ ok: true } | { ok: false; reason: string }> {

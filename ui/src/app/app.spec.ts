@@ -272,6 +272,49 @@ describe('the sheets', () => {
     expect(text()).toContain('no reading yet');
   });
 
+  const healthy = { image: null, tools: [{ tool: 'claude', ready: true, detail: 'in the image, can authenticate' }], problems: [], warnings: [], blocked: false };
+
+  it('shouldOfferTheMachineViewAndPointToUpgradeWhenANewerReleaseExists', async () => {
+    const server = serve([sheet()]);
+    server.machine = { version: 'v0.1.1', latest: 'v0.1.2', health: healthy };
+    await open();
+    expect(buttons()).toContain('Machine (update available)');
+    await press('Machine (update available)');
+    expect(text()).toContain('Installed: v0.1.1');
+    expect(text()).toContain('The newest is v0.1.2');
+    expect(el().querySelector('main code')!.textContent).toBe('factory upgrade');
+    expect(text()).toContain('ready claude: in the image, can authenticate');
+    expect(text()).toContain('No problems');
+    expect(text()).not.toContain('Is this what'); // the machine view replaces the sheet while open
+  });
+
+  it('shouldSayBrokenAndGiveTheReasonWhenTheImageCannotBeTrusted', async () => {
+    const server = serve([sheet()]);
+    server.machine = { version: 'v0.1.1', latest: 'v0.1.1', health: { ...healthy, tools: [], image: 'the image has not been recorded: run factory init', blocked: true } };
+    await open();
+    await press('Machine (broken)');
+    expect(el().querySelector('main [role=alert]')!.textContent).toContain('run factory init');
+  });
+
+  it('shouldListEachProblemAndSignInWarningAndMarkTheToolThatIsNotReady', async () => {
+    const server = serve([sheet()]);
+    server.machine = { version: 'v0.1.1', latest: 'v0.1.1', health: { image: null, blocked: false,
+      tools: [{ tool: 'agy', ready: false, detail: 'not signed in: run factory login agy' }],
+      problems: ['definer: one tool ready, no fallback'], warnings: ['claude: the sign-in ends between A and B'] } };
+    await open();
+    await press('Machine (needs a look)');
+    expect(text()).toContain('not ready agy: not signed in: run factory login agy');
+    expect(text()).toContain('definer: one tool ready, no fallback');
+    expect(text()).toContain('claude: the sign-in ends between A and B');
+    expect(text()).toContain('It is the newest.');
+  });
+
+  it('shouldShowNoMachineButtonWhenTheFactoryHasNoMachineView', async () => {
+    serve([sheet()]); // an older factory answers 404
+    await open();
+    expect(buttons().some((b) => b.startsWith('Machine'))).toBe(false);
+  });
+
   it('shouldNotSayAllPassWhenACriterionFailsOrIsUnjudged', async () => {
     serve([sheet({ criteria: [
       { id: 1, kind: 'test', text: 'a', status: 'pass', evidence: null },
