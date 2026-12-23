@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { closeSync, mkdtempSync, openSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addTool, layer, removeTool, tagOf, type Added, type ToolDeps } from '../src/application/local-tools.ts';
@@ -85,4 +85,18 @@ test('shouldKeepTheBinaryPrivateToTheHomeAndHashItsContentsWhenStoringIt', () =>
   assert.equal(one!.digest.length, 64);
   assert.equal(drop(home, 'agy'), true);
   assert.deepEqual(added(home), []);
+});
+
+test('shouldNotHashAToolAgainWhileItsSizeAndTimeAreUnchangedAndHashItAgainWhenTheyChange', () => {
+  const home = mkdtempSync(join(tmpdir(), 'df-tools-')), file = join(home, 'tools/agy');
+  mkdirSync(join(home, 'tools'));
+  writeFileSync(file, 'one');
+  const first = added(home)[0]!.digest;
+  const cache = join(home, 'records/tool-digests.json'), seen = JSON.parse(readFileSync(cache, 'utf8'));
+  seen.agy.digest = 'from-the-cache';
+  writeFileSync(cache, JSON.stringify(seen));
+  assert.equal(added(home)[0]!.digest, 'from-the-cache'); // nothing was read: the file is as it was
+  writeFileSync(file, 'two!');
+  assert.notEqual(added(home)[0]!.digest, 'from-the-cache');
+  assert.notEqual(added(home)[0]!.digest, first);
 });
