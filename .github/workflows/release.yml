@@ -29,13 +29,20 @@ jobs:
         run: npm ci && npm run build
       - name: Build and push the agent image
         id: image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          ref=ghcr.io/${GITHUB_REPOSITORY}:${VERSION}
+          repo=ghcr.io/${GITHUB_REPOSITORY}
+          ref=$repo:${VERSION}
           mkdir -p image/bin
-          docker build --label df.release=${VERSION} -t "$ref" image
-          docker run --rm -e HOME=/tmp/h "$ref" sh -c 'claude --version && opencode --version'
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          # Build from the last release's layers: a layer that did not change keeps its digest, so an upgrade
+          # downloads only what changed instead of the whole image. The first build after this has no cache to use.
+          previous=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty' || true)
+          if [ -n "$previous" ] && docker pull -q "$repo:$previous" >/dev/null; then cache="--cache-from $repo:$previous"; else cache=""; fi
+          docker build --build-arg BUILDKIT_INLINE_CACHE=1 $cache --label df.release=${VERSION} -t "$ref" image
+          docker run --rm -e HOME=/tmp/h "$ref" sh -c 'claude --version && opencode --version'
           docker push "$ref"
           echo "ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")" >> "$GITHUB_OUTPUT"
       - name: Pack and publish

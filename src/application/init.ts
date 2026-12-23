@@ -69,8 +69,9 @@ export function init(deps: InitDeps, { code, home, login = false, rebuild = fals
     deps.build(login);
   }
   if (!release) deps.layers.record(); // a release's layer() records itself
+  const factory = release ? 'factory' : 'src/cli.ts'; // an installed release has the command on the PATH
   deps.say(login
-    ? `\nNext:\n  src/cli.ts login claude   (and ${release ? 'opencode' : 'agy, opencode'}, as your settings use them)\n  src/cli.ts doctor\n  src/cli.ts ui`
-    : `\nNext:\n  export ANTHROPIC_API_KEY=…   and the key of the builder's provider (see README: API keys), or put them in ${join(home, 'keys.env')}\n  src/cli.ts doctor\n  add ${join(home, 'projects/<name>.json')} for each repository (see projects/piano-coach.json), then: src/cli.ts ui`);
+    ? `\nNext:\n  ${factory} login claude   (and ${release ? 'opencode' : 'agy, opencode'}, as your settings use them)\n  ${factory} doctor\n  ${factory} ui`
+    : `\nNext:\n  export ANTHROPIC_API_KEY=…   and the key of the builder's provider (see README: API keys), or put them in ${join(home, 'keys.env')}\n  ${factory} doctor\n  add ${join(home, 'projects/<name>.json')} for each repository (see projects/piano-coach.json), then: ${factory} ui`);
   return { ok: true };
 }

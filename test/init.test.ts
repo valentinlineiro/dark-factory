@@ -120,3 +120,15 @@ test('shouldRecordWhatTheImageHoldsOnceWhetherItIsBuiltHereOrAReleaseOne', () =>
   broken.run();
   assert.deepEqual(broken.recorded, []);
 });
+
+test('shouldNameTheFactoryCommandInNextStepsWhenAReleaseIsInstalledAndTheCheckoutScriptOtherwise', () => {
+  const installed = world();
+  writeFileSync(join(installed.code, 'settings/tools.json'), loginTemplate);
+  installed.run({ login: true, release });
+  const said = installed.said.join('\n');
+  assert.match(said, /\n {2}factory login claude[\s\S]*\n {2}factory doctor\n {2}factory ui/);
+  assert.doesNotMatch(said, /cli\.ts/);
+  const checkout = world();
+  checkout.run({ login: true });
+  assert.match(checkout.said.join('\n'), /src\/cli\.ts login claude/);
+});
