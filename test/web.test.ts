@@ -17,7 +17,7 @@ const TOKEN = 'secret-token';
 const servers: Server[] = [];
 after(() => servers.forEach((s) => s.close()));
 
-async function serve(built = true) {
+async function serve(built = true, hosts?: string[]) {
   const base = root();
   const dir = fakeRun(base, 'r1');
   const dist = join(base, 'dist');
@@ -27,7 +27,7 @@ async function serve(built = true) {
   const done: (() => void)[] = [];
   const start: Start = (id, action, args, exit) => { started.push([id, action, args]); done.push(exit); };
   const begun: string[][] = [];
-  const server = createServer({ root: base, code: base, token: TOKEN, start, begin: (args) => { begun.push(args); }, dist });
+  const server = createServer({ root: base, code: base, token: TOKEN, start, begin: (args) => { begun.push(args); }, dist, hosts });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -35,8 +35,8 @@ async function serve(built = true) {
   const get = (path: string, token: string | null = TOKEN, headers: Record<string, string> = {}) =>
     fetch(url + path, { headers: { ...(token === null ? {} : { 'x-factory-token': token }), ...headers } });
   /** Sends the path and Host exactly as given: fetch would tidy both. */
-  const raw = (path: string, host = `127.0.0.1:${port}`) => new Promise<{ status: number; body: string }>((resolve) => {
-    request({ host: '127.0.0.1', port, path, headers: { host, 'x-factory-token': TOKEN } }, (res) => {
+  const raw = (path: string, host = `127.0.0.1:${port}`, token = TOKEN) => new Promise<{ status: number; body: string }>((resolve) => {
+    request({ host: '127.0.0.1', port, path, headers: { host, 'x-factory-token': token } }, (res) => {
       let body = '';
       res.on('data', (d) => { body += d; });
       res.on('end', () => resolve({ status: res.statusCode!, body }));
@@ -65,6 +65,15 @@ test('shouldRefuseWith403WhenTheHostIsNotTheLocalAddress', async () => {
   for (const host of ['evil.example', `host.docker.internal:${s.port}`, `127.0.0.1.evil.example:${s.port}`])
     for (const path of ['/api/runs', '/']) assert.equal((await s.raw(path, host)).status, 403, `${host} ${path}`);
   assert.equal((await s.raw('/api/runs', `localhost:${s.port}`)).status, 200);
+});
+
+test('shouldAnswerOnlyTheTailnetNamesWhenTheyAreGivenAndStillNeedTheToken', async () => {
+  const s = await serve(true, ['100.64.0.9', 'box.tail1234.ts.net']);
+  for (const host of ['100.64.0.9', 'box.tail1234.ts.net']) assert.equal((await s.raw('/api/runs', `${host}:${s.port}`)).status, 200, host);
+  for (const host of ['127.0.0.1', 'localhost', 'box.tail1234.ts.net.evil.example', 'evil.example', '100.64.0.10'])
+    assert.equal((await s.raw('/api/runs', `${host}:${s.port}`)).status, 403, host);
+  assert.equal((await s.raw('/api/runs', '100.64.0.9')).status, 403); // no port: not this server
+  assert.equal((await s.raw('/api/runs', `100.64.0.9:${s.port}`, 'wrong')).status, 401);
 });
 
 test('shouldSendNosniffAndAContentSecurityPolicyOnEveryResponse', async () => {
