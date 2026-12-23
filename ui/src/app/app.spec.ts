@@ -57,7 +57,7 @@ describe('the list', () => {
   });
 
   it('shouldShowWhatIsLeftOfTheWeekPerToolAndWarnBelowTheReserve', async () => {
-    const at = '2026-12-23T08:00:00Z';
+    const at = new Date().toISOString();
     const server = serve([sheet()]);
     server.quota = { reserve: 20, tools: [
       { tool: 'claude', at, windows: [{ scope: 'all models', window: 'five-hour', left: 10, resets: null }, { scope: 'all models', window: 'weekly', left: 71, resets: 'Dec 26' }] },
@@ -69,6 +69,19 @@ describe('the list', () => {
     expect(text()).not.toContain('claude: 71% of the week (below');
     expect(text()).toContain('agy: 0% of the week (below your reserve)'); // the scarcest limit, not the first
     expect(text()).not.toContain('opencode');
+    expect(text()).not.toContain(' ago'); // read just now
+  });
+
+  it('shouldSayHowOldAReadingIsOnceItIsAnHourOldOrMore', async () => {
+    const server = serve([sheet()]);
+    const old = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    server.quota = { reserve: 20, tools: [
+      { tool: 'claude', at: old(3), windows: [{ scope: 'all models', window: 'weekly', left: 71, resets: null }] },
+      { tool: 'agy', at: old(72), windows: [{ scope: 'Gemini Models', window: 'weekly', left: 50, resets: null }] },
+    ] };
+    await open();
+    expect(text()).toContain('claude: 71% of the week, read 3 h ago');
+    expect(text()).toContain('agy: 50% of the week, read 3 days ago');
   });
 
   it('shouldShowTheRecordWithUnknownKeptApartFromYesWhenRecordIsOpened', async () => {

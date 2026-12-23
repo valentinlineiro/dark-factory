@@ -40,7 +40,9 @@ export class App {
     if (!weeks.length) return [];
     const w = weeks.reduce((a, b) => (b.left! < a.left! ? b : a));
     const reserve = this.quota().reserve;
-    return [{ tool: t.tool, left: w.left!, scope: w.scope, resets: w.resets, at: t.at, low: reserve !== null && w.left! < reserve }];
+    // Nothing refreshes a reading by itself: after an hour it says how old it is, so it is not taken for today's.
+    const hours = Math.floor((Date.now() - Date.parse(t.at)) / 3_600_000);
+    return [{ tool: t.tool, left: w.left!, scope: w.scope, resets: w.resets, at: t.at, low: reserve !== null && w.left! < reserve, age: hours >= 1 ? `read ${hours >= 48 ? `${Math.floor(hours / 24)} days` : `${hours} h`} ago` : '' }];
   }));
 
   selectedRow = computed(() => this.rows().find((r) => r.id === this.selected()));
