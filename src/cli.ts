@@ -21,8 +21,6 @@ import { loadState, runDir } from './adapters/store.ts';
 import { takeLock } from './adapters/lock.ts';
 import { OPTIONS } from './cli-options.ts';
 import { randomBytes } from 'node:crypto';
-import { createServer } from './web/server.ts';
-import { beginner, starter } from './web/start.ts';
 import { recordView } from './application/record-view.ts';
 import { tryBuild, untry } from './application/tryit.ts';
 import { init } from './application/init.ts';
@@ -41,7 +39,10 @@ import { costs } from './domain/usage.ts';
 import { appendUsage, readUsage } from './adapters/usage.ts';
 import { readQuota, saveQuota } from './adapters/quota-snapshot.ts';
 import { onHost, onPath } from './adapters/host-usage.ts';
-import { answer, approve, createRun, drive, fixTest, recheck, rollbackRun, shipNow, stopRun, verdict, type Deps } from './application/steps.ts';
+import type { Deps } from './application/steps.ts';
+
+// What a command does not use is not loaded: the web server and the steps cost about 65 of the ~110 ms the CLI took to start.
+const steps = () => import('./application/steps.ts');
 
 const RECENT_MS = 5 * 60_000;
 const USAGE = `factory new <repo> "<goal>" [--project <name>]
@@ -191,27 +192,27 @@ async function main(): Promise<void> {
   const holds = ['approve', 'run', 'answer', 'fix-test', 'ship', 'rollback', 'verdict', 'try', 'recheck'].includes(command!);
   const release = holds && existsSync(runDir(root, need(first))) ? takeLock(runDir(root, first!)) : () => {};
   try { switch (command) {
-    case 'new': await createRun(deps, need(first), need(second), values.project); break;
+    case 'new': await (await steps()).createRun(deps, need(first), need(second), values.project); break;
     case 'approve': {
       const dir = runDir(root, need(first));
-      await approve(deps, dir);
-      if (values.run && ['building', 'verifying'].includes(loadState(dir).phase)) await drive(deps, dir);
+      await (await steps()).approve(deps, dir);
+      if (values.run && ['building', 'verifying'].includes(loadState(dir).phase)) await (await steps()).drive(deps, dir);
       break;
     }
-    case 'run': await drive(deps, runDir(root, need(first))); break;
+    case 'run': await (await steps()).drive(deps, runDir(root, need(first))); break;
     case 'answer': {
       const rulings = values.rule && Object.fromEntries(values.rule.map((rule) => {
         const match = /^(\d+)=(pass|fail)$/.exec(rule);
         if (!match) throw new Usage(`--rule takes ID=pass or ID=fail, not ${rule}`);
         return [Number(match[1]), match[2] as 'pass' | 'fail'];
       }));
-      await answer(deps, runDir(root, need(first)), need(second), {
+      await (await steps()).answer(deps, runDir(root, need(first)), need(second), {
         addRuns: number(values['add-runs']), addHours: number(values['add-hours']), rulings, redefine: values.redefine,
       });
       break;
     }
-    case 'recheck': await recheck(deps, runDir(root, need(first))); break;
-    case 'fix-test': await fixTest(deps, runDir(root, need(first)), need(second)); break;
+    case 'recheck': await (await steps()).recheck(deps, runDir(root, need(first))); break;
+    case 'fix-test': await (await steps()).fixTest(deps, runDir(root, need(first)), need(second)); break;
     case 'register': {
       if (!app || !auth) throw new Usage('register needs the GitHub App: see "Credentials" in the README');
       register({ root, installed: () => installedRepos(app), registered: () => registered(root), save: (l) => saveRegistered(root, l),
@@ -220,12 +221,13 @@ async function main(): Promise<void> {
       break;
     }
     case 'unregister': unregister({ registered: () => registered(root), save: (l) => saveRegistered(root, l), say: deps.say }, need(first)); break;
-    case 'ship': await shipNow(deps, runDir(root, need(first)), values.project); break;
-    case 'stop': await stopRun(deps, runDir(root, need(first))); break; // takes the run itself, after ending whoever has it
-    case 'rollback': await rollbackRun(deps, runDir(root, need(first))); break;
+    case 'ship': await (await steps()).shipNow(deps, runDir(root, need(first)), values.project); break;
+    case 'stop': await (await steps()).stopRun(deps, runDir(root, need(first))); break; // takes the run itself, after ending whoever has it
+    case 'rollback': await (await steps()).rollbackRun(deps, runDir(root, need(first))); break;
     case 'ui': {
       const port = number(values.port) ?? 4300;
       const token = randomBytes(32).toString('hex');
+      const { createServer } = await import('./web/server.ts'), { beginner, starter } = await import('./web/start.ts');
       const server = createServer({ root, token, code, start: starter(root, code), begin: beginner(root, code), dist: join(code, 'ui/dist/browser') });
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
@@ -282,7 +284,7 @@ async function main(): Promise<void> {
     }
     case 'verdict':
       if (second !== 'yes' && second !== 'no') throw new Usage(USAGE);
-      verdict(deps, runDir(root, need(first)), second);
+      (await steps()).verdict(deps, runDir(root, need(first)), second);
       break;
     default: throw new Usage(USAGE);
   } } finally { release(); }
