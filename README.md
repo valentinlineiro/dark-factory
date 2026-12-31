@@ -174,6 +174,12 @@ Before asking you to approve, the factory runs the new tests on today's code and
 them and their screenshots. Faulty tests go back to the definer, twice at most; what is left is shown
 to you with the number of tests that already pass.
 
+## Your hook on every stop
+
+Each time a run stops (it needs you, finished or crashed), the factory runs `<home>/on-stop` if that file is there and
+executable. It gets no arguments and its output is dropped. The factory does not wait for it, and it cannot stop a run.
+The command that called may still hold the run, so a script that reads it should wait for its parent process to end.
+
 ## The page
 
     npm --prefix ui ci && npm --prefix ui run build     # once, and after the page changes
