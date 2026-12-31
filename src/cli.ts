@@ -16,7 +16,7 @@ import { registered, saveRegistered } from './adapters/registry.ts';
 import { shipRefusal } from './domain/ship.ts';
 import { register, unregister } from './application/register.ts';
 import { readRecord, summary } from './adapters/record.ts';
-import { popup, printable } from './adapters/notify.ts';
+import { onStop, popup, printable } from './adapters/notify.ts';
 import { loadState, runDir } from './adapters/store.ts';
 import { takeLock } from './adapters/lock.ts';
 import { OPTIONS } from './cli-options.ts';
@@ -175,7 +175,7 @@ async function main(): Promise<void> {
     root, run: metered(rawRun, { network: AGENT_NETWORK, reserve: settings.limits.quotaReserve ?? RESERVE, read: windowsOf, recent: recentWindows, record: (line) => appendUsage(root, line) }), remove: removeContainer, home: (tool) => prepareHome(root, tool, settings.auth?.[tool] ?? 'login'),
     say: (message) => console.log(printable(message)),
     quotaShort: (attempts) => fits({ costs: costs(readUsage(root)), reserve: settings.limits.quotaReserve ?? RESERVE, read: readingOf }, settings.roles, attempts),
-    notify: popup,
+    notify: (message) => { popup(message); onStop(root); },
     sync: auth ? (repo, ship) => syncRepo(repo, ship.branch, ship.url, auth, refuse) : undefined,
     checkShip: (repo, branch, base, exposure) => checkShip(repo, branch, base, exposure, auth, refuse),
     remote: (dir) => {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { toolCommand, prepareHome, unauthenticated, type ToolName } from '../src/adapters/tools.ts';
-import { popupScript, printable } from '../src/adapters/notify.ts';
+import { onStop, popupScript, printable } from '../src/adapters/notify.ts';
 import { spawnSync } from 'node:child_process';
 import { dockerArgs } from '../src/adapters/docker.ts';
 
@@ -100,6 +100,27 @@ test('shouldDropQuotesAndSymbolsWhenBuildingThePopupScript', () => {
   const script = popupScript("Run 2026-12-01-ab'12 needs $(calc) `your` answer;\"");
   assert.ok(script.includes("'Run 2026-12-01-ab12 needs calc your answer'"), script);
   assert.equal(script.match(/calc/g)!.length, 1);
+});
+
+const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((r) => setTimeout(r, 10)); };
+
+test('shouldRunOnStopFromTheDataHomeWhenARunStops', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'on-stop-'));
+  writeFileSync(join(home, 'on-stop'), `#!/bin/sh\necho "$#" > '${home}/ran'\n`, { mode: 0o755 });
+  onStop(home);
+  await until(() => existsSync(join(home, 'ran')) && readFileSync(join(home, 'ran'), 'utf8') !== '');
+  assert.equal(readFileSync(join(home, 'ran'), 'utf8'), '0\n'); // no arguments
+});
+
+test('shouldDoNothingWhenThereIsNoOnStop', () => {
+  assert.doesNotThrow(() => onStop(mkdtempSync(join(tmpdir(), 'on-stop-'))));
+});
+
+test('shouldNotFailARunWhenOnStopCannotBeExecuted', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'on-stop-'));
+  writeFileSync(join(home, 'on-stop'), '#!/bin/sh\n', { mode: 0o644 });
+  onStop(home);
+  await new Promise((r) => setTimeout(r, 100)); // an unhandled 'error' event would fail this test
 });
 
 test('shouldRemoveControlCharactersButKeepLinesWhenPrintingToTheTerminal', () => {
