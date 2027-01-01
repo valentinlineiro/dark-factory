@@ -16,8 +16,8 @@ export interface Project {
   cpus?: number;
   /** What whoever writes this project's tests must know that the repository does not say, such as how to sign in. */
   testNote?: string;
-  /** 'api': tests make HTTP calls with no browser, run once, no screenshots. Default: a web app. */
-  kind?: 'web' | 'api';
+  /** 'api': tests make HTTP calls with no browser; 'unit': node:test directly against /src. Default: a web app. */
+  kind?: 'web' | 'api' | 'unit';
   /** Screen sizes the tests run at, from image/playwright.config.ts. Default: ipad and phone. */
   viewports?: string[];
   /** The screen sizes' tests run at once. */
@@ -35,10 +35,16 @@ export type VerifyOutcome =
   | { noTool: string; attempts: Attempt[] };
 
 const factory = new URL('../../', import.meta.url).pathname;
-export const viewportsOf = (project: Project) => project.viewports ?? (project.kind === 'api' ? ['api'] : ['ipad', 'phone']);
+export const viewportsOf = (project: Project) => project.viewports ?? (project.kind === 'api' ? ['api'] : project.kind === 'unit' ? ['unit'] : ['ipad', 'phone']);
 /** Extra instructions for the roles that write tests, when the project is not a web app. */
-export const kindNote = (project: Project, file = 'api.md') =>
-  project.kind === 'api' ? [readFileSync(join(factory, 'prompts', file), 'utf8')] : [];
+export const kindNote = (project: Project, file = 'api.md') => {
+  if (project.kind === 'api') return [readFileSync(join(factory, 'prompts', file), 'utf8')];
+  if (project.kind === 'unit') {
+    const mapped = file === 'api-review.md' ? 'unit-review.md' : 'unit.md';
+    return [readFileSync(join(factory, 'prompts', mapped), 'utf8')];
+  }
+  return [];
+};
 /** Files the project says its checks depend on. */
 export const isConfig = (path: string, project: Project) => project.configFiles.some((pattern) =>
   new RegExp(`(^|/)${pattern.replaceAll('.', '\\.').replaceAll('*', '[^/]*')}$`).test(path));
@@ -138,6 +144,14 @@ export type Runner = (tests: string, results: string) => Promise<ContainerResult
  */
 export async function withApp<T>(deps: VerifyDeps, id: string, src: string, project: Project,
   use: (run: Runner) => Promise<T>): Promise<{ value: T } | { appFailed: ContainerResult }> {
+  if (project.kind === 'unit') {
+    return { value: await use((tests, results) => container(deps, id, 'unit', ['bash', '/factory/run-unit-tests.sh'], [
+      { host: src, path: '/src', readOnly: true },
+      { host: join(factory, 'image'), path: '/factory', readOnly: true },
+      { host: tests, path: '/checks', readOnly: true },
+      { host: results, path: '/results', readOnly: false },
+    ], { workdir: '/src' })) };
+  }
   const app = `df-${id}-app`;
   try {
     const started = await container(deps, id, 'app', ['bash', '-c', project.serve],

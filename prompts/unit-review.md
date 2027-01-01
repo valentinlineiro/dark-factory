@@ -1,0 +1,3 @@
+This project is a library or worker tested with Node's built-in test runner (`node:test`), not a web app. Where this differs from the above, this wins.
+
+There are no screenshots, no timing of screenshots and a single test run (`unit`), not one per screen size. Do not report a missing screenshot or a missing second screen size as a fault. Read each test for how it exercises the module under `/src`: inputs, boundary fakes, assertions and return values. Fault a test that imports `@playwright/test`, would pass against code that special-cases its inputs, makes vacuous assertions, or depends on state another test leaves behind.

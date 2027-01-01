@@ -40,7 +40,7 @@ export const reporter = (deps: Deps, dir: string) => (message: string): void => 
   try { appendFileSync(join(dir, 'progress.log'), `${line}\n`); } catch { /* progress never stops a run */ }
 };
 export const project = (dir: string): Project => JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
-export const criteria = (dir: string, from: string) => parseCriteria(JSON.parse(readOutput(join(dir, from), 'criteria.json')), { judged: project(dir).kind !== 'api' });
+export const criteria = (dir: string, from: string) => parseCriteria(JSON.parse(readOutput(join(dir, from), 'criteria.json')), { judged: project(dir).kind !== 'api' && project(dir).kind !== 'unit' });
 
 /** Applies an event, saves, logs, and writes escalation.md when the run stops to ask. */
 export function apply(dir: string, state: RunState, event: Event): RunState {
