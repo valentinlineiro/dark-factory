@@ -235,6 +235,12 @@ acceptance test fails the check, whether or not a criterion names it.
 
 (`keyFile` is relative to the home, or `~/…`.) From then on every `ship` asks GitHub for a token that lasts an hour and works on that one repository, and hands it to `git` and `gh` through their environment: it is in no file and no argument. A new project is a repository added to the installation, then `factory register`; nothing else changes. The key is refused unless only you can read it. It needs `curl` on the host. The origin of a shipping repository must be an https url.
 
+**Self-hosted Forgejo.** To ship to a Forgejo instance (alongside or instead of GitHub), add `<home>/forgejo.json`:
+
+    { "url": "https://forgejo.example.ts.net", "user": "valentin", "tokenFile": "forgejo-token" }
+
+(`tokenFile` must be mode `600`, holding a Forgejo access token with `write:repository`.) Register a Forgejo repository with `factory register --forge forgejo <owner/repo>` (or without `--forge` when only `forgejo.json` is set); non-mirror repositories the token can push to are accepted, tokens travel only through `git` environment variables and `curl` stdin, and deploy polling reads `/api/v1/repos/<owner>/<repo>/actions/tasks`.
+
 With the app, nobody pulls by hand: `new` first brings the project's repository (its `repo` setting) to origin's head, cloning it from `ship.url` when it is missing and fast-forwarding it otherwise. It only ever clones a registered repository, and it stops with an error, touching nothing, when the clone has uncommitted changes, is on another branch or has commits origin does not.
 
 **Only add `ship` when the deploy secrets are in a job that runs no code from the change.** A step that
