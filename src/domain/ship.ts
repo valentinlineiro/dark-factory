@@ -48,15 +48,25 @@ export function parseConfidence(v: unknown): { confidence: number | null; unchec
   };
 }
 
-/** `owner/name` of a GitHub remote url, or null. */
-// Anchored: `https://evil.example/github.com/me/app` is not a GitHub remote.
-export const repoSlug = (url: string) =>
-  /^(?:https:\/\/(?:[^/@\s]+@)?|ssh:\/\/git@|git@)github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(url)?.[1] ?? null;
+const escapeHost = (host: string) => host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** `owner/name` of a remote url on one of the allowed hosts (default GitHub), or null. */
+// Anchored: `https://evil.example/github.com/me/app` is not a matching remote.
+export function repoSlug(url: string, hosts: readonly string[] = ['github.com']): string | null {
+  for (const host of hosts) {
+    if (!host) continue;
+    const h = escapeHost(host);
+    const re = new RegExp(`^(?:https:\\/\\/(?:[^/@\\s]+@)?${h}(?::\\d+)?\\/|ssh:\\/\\/git@${h}(?::\\d+)?\\/|git@${h}:)([^/\\s]+\\/[^/\\s]+?)(?:\\.git)?\\/?$`);
+    const slug = re.exec(url)?.[1];
+    if (slug && !slug.split('/').some((part) => part === '.' || part === '..')) return slug;
+  }
+  return null;
+}
 
 /** Why the factory will not ship to this remote, or null when it may. */
-/** `allowed` is the registry (`factory register`): a repository the owner added, and the app is installed on. */
-export function shipRefusal(url: string, allowed: string[] = []): string | null {
-  const slug = repoSlug(url);
+/** `allowed` is the registry (`factory register`): a repository the owner added, and the forge credentials can access. */
+export function shipRefusal(url: string, allowed: string[] = [], hosts: readonly string[] = ['github.com']): string | null {
+  const slug = repoSlug(url, hosts);
   if (slug && allowed.some((a) => a.toLowerCase() === slug.toLowerCase())) return null;
   return `${slug ?? url} is not on the factory's shipping allowlist (the repositories added with \`factory register\`). ` +
     'Merging and deploying there stay with you: remove "ship" from the project file, or run `factory register <owner/repo>`.';

@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 
 export interface RegisterDeps {
   root: string;
-  /** Every `owner/name` the GitHub App is installed on. */
+  /** Every `owner/name` the configured forge credentials can push to. */
   installed: () => string[];
   registered: () => string[];
   save: (list: string[]) => void;
@@ -13,6 +13,8 @@ export interface RegisterDeps {
   repoOf: (name: string) => string;
   clone: (repo: string, branch: string, url: string) => void;
   say: (message: string) => void;
+  /** Base HTTPS URL of the forge (default `https://github.com`). */
+  remoteBase?: string;
 }
 export interface RegisterOptions { name?: string; branch?: string; workflow?: string }
 
@@ -31,8 +33,9 @@ export function register(deps: RegisterDeps, slug: string, { name, branch, workf
   const file = join(deps.root, 'projects', `${project}.json`);
   const settings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   const fresh = !existsSync(file);
+  const base = (deps.remoteBase ?? 'https://github.com').replace(/\/+$/, '');
   settings.repo ??= `~/code/${project}`;
-  settings.ship = { ...settings.ship, branch: branch ?? settings.ship?.branch ?? 'main', workflow: workflow ?? settings.ship?.workflow ?? 'deploy.yml', url: `https://github.com/${installed}.git` };
+  settings.ship = { ...settings.ship, branch: branch ?? settings.ship?.branch ?? 'main', workflow: workflow ?? settings.ship?.workflow ?? 'deploy.yml', url: `${base}/${installed}.git` };
   mkdirSync(join(deps.root, 'projects'), { recursive: true });
   writeFileSync(file, JSON.stringify(settings, null, 2) + '\n');
   deps.clone(deps.repoOf(project), settings.ship.branch, settings.ship.url);

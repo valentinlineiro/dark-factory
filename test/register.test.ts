@@ -67,6 +67,16 @@ test('shouldStopShippingToARepositoryOnceItIsUnregistered', () => {
   assert.throws(() => unregister(t.deps, 'me/app'), /not registered/);
 });
 
+test('shouldRegisterARepositoryOnForgejoWhenRemoteBaseIsGiven', () => {
+  const t = setup(['valentin/piano-coach']);
+  register({ ...t.deps, remoteBase: 'https://valentin.asymptote-decibel.ts.net' }, 'valentin/piano-coach');
+  assert.deepEqual(registered(t.root), ['valentin/piano-coach']);
+  assert.deepEqual(t.project('piano-coach'), {
+    repo: '~/code/piano-coach',
+    ship: { branch: 'main', workflow: 'deploy.yml', url: 'https://valentin.asymptote-decibel.ts.net/valentin/piano-coach.git' },
+  });
+});
+
 test('shouldListTheRepositoriesOfTheInstallationWithAReadOnlyToken', () => {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const dir = mkdtempSync(join(tmpdir(), 'df-inst-'));

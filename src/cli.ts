@@ -12,8 +12,9 @@ import { LOGIN_COMMAND, USAGE_COMMAND, prepareHome, unauthenticated } from './ad
 import { loadKeys } from './adapters/keys.ts';
 import { checkShip, githubRemote, syncRepo } from './adapters/github.ts';
 import { appAuth, installedRepos, readApp } from './adapters/github-app.ts';
+import { forgejoAuth, forgejoRemote, forgejoRepos, readForgejo } from './adapters/forgejo.ts';
 import { registered, saveRegistered } from './adapters/registry.ts';
-import { shipRefusal } from './domain/ship.ts';
+import { repoSlug, shipRefusal } from './domain/ship.ts';
 import { register, unregister } from './application/register.ts';
 import { readRecord, summary } from './adapters/record.ts';
 import { onStop, popup, printable } from './adapters/notify.ts';
@@ -147,8 +148,13 @@ async function main(): Promise<void> {
   const settings = JSON.parse(readFileSync(settingsFile(code, root), 'utf8'));
   loadKeys(root); // keys.env, for tools set to "key"
   const app = readApp(root); // <home>/github-app.json: shipping with a GitHub App instead of the user's gh login
-  const auth = app ? appAuth(app) : null;
-  const refuse = (url: string) => shipRefusal(url, registered(root)); // read each time: `unregister` bites at once
+  const forgejo = readForgejo(root); // <home>/forgejo.json: optional self-hosted Forgejo shipping
+  const ghAuth = app ? appAuth(app) : null;
+  const fjAuth = forgejo ? forgejoAuth(forgejo) : null;
+  const hosts = ['github.com', ...(forgejo ? [forgejo.host] : [])];
+  const isForgejoUrl = (url: string) => Boolean(forgejo && repoSlug(url, [forgejo.host]));
+  const authForUrl = (url: string) => (isForgejoUrl(url) ? fjAuth : ghAuth);
+  const refuse = (url: string) => shipRefusal(url, registered(root), hosts); // read each time: `unregister` bites at once
   // Every container gets a memory cap, so a runaway build is killed instead of the machine.
   const runContainer: RunContainer = (req) => unlimited({ memory: `${settings.limits.memoryGb ?? 6}g`, ...req });
   const rawRun: RunContainer = (req) => { if (req.network === AGENT_NETWORK) ensureEgress(join(code, 'image'), settings.egress); return runContainer(req); };
@@ -176,11 +182,20 @@ async function main(): Promise<void> {
     say: (message) => console.log(printable(message)),
     quotaShort: (attempts) => fits({ costs: costs(readUsage(root)), reserve: settings.limits.quotaReserve ?? RESERVE, read: readingOf }, settings.roles, attempts),
     notify: (message) => { popup(message); onStop(root); },
-    sync: auth ? (repo, ship) => syncRepo(repo, ship.branch, ship.url, auth, refuse) : undefined,
-    checkShip: (repo, branch, base, exposure) => checkShip(repo, branch, base, exposure, auth, refuse),
+    sync: (ghAuth || fjAuth) ? (repo, ship) => {
+      const origin = existsSync(repo) ? execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: repo, encoding: 'utf8' }).trim() : (ship.url ?? '');
+      const a = authForUrl(origin);
+      if (a) syncRepo(repo, ship.branch, ship.url, a, refuse, hosts);
+    } : undefined,
+    checkShip: (repo, branch, base, exposure) => {
+      const origin = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: repo, encoding: 'utf8' }).trim();
+      return checkShip(repo, branch, base, exposure, authForUrl(origin), refuse, hosts);
+    },
     remote: (dir) => {
       const { ship } = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
-      return githubRemote(join(dir, 'host.git'), ship.url, ship.branch, ship.workflow, 'gh', 'deploy', refuse, auth);
+      if (forgejo && isForgejoUrl(ship.url))
+        return forgejoRemote(join(dir, 'host.git'), ship.url, ship.branch, ship.workflow, forgejo, 'deploy', refuse);
+      return githubRemote(join(dir, 'host.git'), ship.url, ship.branch, ship.workflow, 'gh', 'deploy', refuse, ghAuth);
     },
     settings,
   };
@@ -238,10 +253,19 @@ async function main(): Promise<void> {
     case 'recheck': await (await steps()).recheck(deps, runDir(root, need(first))); break;
     case 'fix-test': await (await steps()).fixTest(deps, runDir(root, need(first)), need(second)); break;
     case 'register': {
-      if (!app || !auth) throw new Usage('register needs the GitHub App: see "Credentials" in the README');
-      register({ root, installed: () => installedRepos(app), registered: () => registered(root), save: (l) => saveRegistered(root, l),
-        repoOf: (n) => repoOf(root, code, n), clone: (repo, branch, url) => syncRepo(repo, branch, url, auth, refuse), say: deps.say },
-        need(first), { name: values.project, branch: values.branch, workflow: values.workflow });
+      const target = values.forge ?? (app ? 'github' : forgejo ? 'forgejo' : 'github');
+      if (target !== 'github' && target !== 'forgejo') throw new Usage(`--forge must be github or forgejo, not ${target}`);
+      if (target === 'forgejo') {
+        if (!forgejo || !fjAuth) throw new Usage('register --forge forgejo needs <home>/forgejo.json');
+        register({ root, installed: () => forgejoRepos(forgejo), registered: () => registered(root), save: (l) => saveRegistered(root, l),
+          repoOf: (n) => repoOf(root, code, n), clone: (repo, branch, url) => syncRepo(repo, branch, url, fjAuth, refuse, hosts), say: deps.say, remoteBase: forgejo.url },
+          need(first), { name: values.project, branch: values.branch, workflow: values.workflow });
+      } else {
+        if (!app || !ghAuth) throw new Usage('register needs the GitHub App: see "Credentials" in the README');
+        register({ root, installed: () => installedRepos(app), registered: () => registered(root), save: (l) => saveRegistered(root, l),
+          repoOf: (n) => repoOf(root, code, n), clone: (repo, branch, url) => syncRepo(repo, branch, url, ghAuth, refuse, hosts), say: deps.say },
+          need(first), { name: values.project, branch: values.branch, workflow: values.workflow });
+      }
       break;
     }
     case 'unregister': unregister({ registered: () => registered(root), save: (l) => saveRegistered(root, l), say: deps.say }, need(first)); break;

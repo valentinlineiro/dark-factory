@@ -23,15 +23,16 @@ const run = (file: string, args: string[], cwd?: string, extra: NodeJS.ProcessEn
   { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...extra } }).trim();
 
 /** What must hold before a run that may ship: returns where it would push. */
-export function checkShip(repo: string, branch: string, base: string, acceptSecretsExposure = false, auth: Auth | null = null, refuse: (url: string) => string | null = shipRefusal): string {
+export function checkShip(repo: string, branch: string, base: string, acceptSecretsExposure = false, auth: Auth | null = null, refuse: (url: string) => string | null = shipRefusal, hosts: readonly string[] = ['github.com']): string {
   const url = run('git', ['remote', 'get-url', 'origin'], repo);
-  if (!/github\.com[:/]/.test(url)) throw new Error(`${repo}: origin is not on GitHub`);
+  const slug = repoSlug(url, hosts);
+  if (!slug) throw new Error(`${repo}: origin is not on ${hosts.length === 1 && hosts[0] === 'github.com' ? 'GitHub' : hosts.join(' or ')}`);
   const refusal = refuse(url);
   if (refusal) throw new Error(`${repo}: ${refusal}`);
   let env: NodeJS.ProcessEnv = {};
-  if (auth) { // the app: asking for its token is the check, and only https carries it
-    if (!url.startsWith('https://')) throw new Error(`${repo}: origin must be an https url to use the GitHub App (it is ${url})`);
-    env = auth(repoSlug(url)!);
+  if (auth) { // app or forge token: asking for it is the check, and only https carries it
+    if (!url.startsWith('https://')) throw new Error(`${repo}: origin must be an https url to use token authentication (it is ${url})`);
+    env = auth(slug);
   } else try { run('gh', ['auth', 'status']); } catch { throw new Error('gh is not signed in: run `gh auth login`'); }
   if (run('git', ['ls-remote', url, `refs/heads/${branch}`], undefined, env).split('\t')[0] !== base)
     throw new Error(`${repo}: HEAD is not what origin's ${branch} has. Pull or push first.`);
@@ -46,14 +47,15 @@ export function checkShip(repo: string, branch: string, base: string, acceptSecr
  * it is missing, else fast-forwards it. Never touches a clone that has work of its own, and never clones a repository
  * the registry does not name. `url` is needed only to clone.
  */
-export function syncRepo(repo: string, branch: string, url: string | undefined, auth: Auth, refuse: (url: string) => string | null = shipRefusal): void {
+export function syncRepo(repo: string, branch: string, url: string | undefined, auth: Auth, refuse: (url: string) => string | null = shipRefusal, hosts: readonly string[] = ['github.com']): void {
   const cloning = !existsSync(repo);
   const origin = cloning ? url : run('git', ['remote', 'get-url', 'origin'], repo);
   if (!origin) throw new Error(`${repo} does not exist and the project file has no ship.url to clone it from`);
   const refusal = refuse(origin);
   if (refusal) throw new Error(`${repo}: ${refusal}`);
-  if (repoSlug(origin) && !origin.startsWith('https://')) throw new Error(`${repo}: origin must be an https url to use the GitHub App (it is ${origin})`);
-  const env = auth(repoSlug(origin) ?? origin);
+  const slug = repoSlug(origin, hosts);
+  if (slug && !origin.startsWith('https://')) throw new Error(`${repo}: origin must be an https url to use token authentication (it is ${origin})`);
+  const env = auth(slug ?? origin);
   if (cloning) {
     mkdirSync(dirname(repo), { recursive: true, mode: 0o700 });
     run('git', ['clone', '-q', '--branch', branch, origin, repo], undefined, env);
